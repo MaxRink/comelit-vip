@@ -166,7 +166,7 @@
         },
         "filename": {
           "name": "Nome del file",
-          "description": "Dove salvare il video, con estensione .mp4, in una cartella multimediale o in un percorso consentito. Vuoto: grab-<ora>.mp4 nella cartella dei video."
+          "description": "Dove salvare il video, con estensione .mp4, in una cartella multimediale o in un percorso consentito. Vuoto: un nome con l'ora, nella cartella dei video."
         },
         "snapshot": {
           "name": "Istantanea",

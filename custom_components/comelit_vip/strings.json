@@ -166,7 +166,7 @@
         },
         "filename": {
           "name": "File name",
-          "description": "Where to save the clip, ending in .mp4, in a media folder or an allowed path. Empty: grab-<time>.mp4 in the clip folder."
+          "description": "Where to save the clip, ending in .mp4, in a media folder or an allowed path. Empty: a name with the time, in the clip folder."
         },
         "snapshot": {
           "name": "Snapshot",
