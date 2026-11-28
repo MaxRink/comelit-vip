@@ -12,7 +12,7 @@ from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.comelit_vip.const import CONF_RTSP_PORT, CONF_SNAPSHOT_ON_RING, CONF_TOKEN, DOMAIN
+from custom_components.comelit_vip.const import CONF_RTSP_PORT, CONF_TOKEN, DOMAIN
 from custom_components.comelit_vip.viper.call import TALK_BUFFER, TALK_FRAME, TALK_SILENCE, VideoCall
 from custom_components.comelit_vip.viper.ctp import FLAG_DATA, build_ctp_packet, build_voice_status
 from custom_components.comelit_vip.viper.rtp import RtpPacket, build_rtp_packet, parse_rtp_packet
@@ -394,7 +394,7 @@ async def entry(hass, panel):
         version=2,
         unique_id=UNIQUE_ID,
         data={CONF_HOST: panel.host, CONF_PORT: panel.port, CONF_TOKEN: "t" * 32},
-        options={CONF_RTSP_PORT: 0, CONF_SNAPSHOT_ON_RING: True},
+        options={CONF_RTSP_PORT: 0},
     )
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
@@ -507,6 +507,7 @@ async def test_snapshot_on_ring_comes_from_the_ring_itself(hass, entry, panel):
         return 0, b"jpeg of the visitor", b""
 
     hub._run_ffmpeg = _ffmpeg
+    hub.snapshot_on_ring = True
 
     await panel.ring()
     await until(lambda: hub.snapshots.get(ENTRANCE) == b"jpeg of the visitor")
