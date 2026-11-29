@@ -316,6 +316,9 @@ class ExperimentRun:
             raise _StopError("the panel refused a call as busy")
         if record.get("ended_by") == "a call came in":
             raise _StopError("a ring came in")
+        if self.stop:
+            # Asked to stop during this call: that it was cut short is no finding about the panel.
+            raise _StopError(self.stop)
         if not record.get("video_frames") and not record.get("audio_frames"):
             raise _StopError("a call brought no picture and no sound")
 
