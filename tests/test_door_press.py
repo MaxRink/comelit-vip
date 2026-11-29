@@ -167,7 +167,7 @@ async def test_press_during_the_planned_recycle_goes_through(hub, panel):
     """Every 50 minutes the connection is replaced for a fresh lease. That is a reconnect, not a disconnect."""
     hub._connected_at -= CONNECTION_MAX_AGE + 1
     hub._changed.set()
-    await until(lambda: hub.planned_recycles == 1)
+    await until(lambda: hub.planned_recycles == 1 and not hub._link_up.is_set() or hub.connects == 2)
 
     await hub.async_open(DOOR)
 
