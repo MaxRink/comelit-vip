@@ -85,6 +85,7 @@ def _fake_ffmpeg(hub, panel, *, clip_after: float = 0.1, hold: asyncio.Event | N
         calls.append(args)
         await until(lambda: panel.media_handle is not None)
         await panel.push_video(b"\x65visitor", payload_type=99)
+        await until(lambda: hub.last_call is not None and hub.last_call.frames > 0)  # no picture before a frame
         files = [Path(arg) for arg in args if arg.endswith((".jpg", ".mp4"))]
         files[0].write_bytes(JPEG)
         if hold is not None:
