@@ -78,14 +78,17 @@
           "transcript_cloud_ok": "Allow a speech-to-text engine that is not local",
           "transcript_vad_ms": "Pause that ends an utterance",
           "transcript_interim": "Show interim text while somebody is still speaking",
+          "transcript_voice_detector": "Tell a voice from noise with the voice detector of Assist",
           "door_hold_seconds": "Hold the door open",
           "door_hold_interval": "Time between the releases of a hold",
           "call_cooldown": "Pause after a call of our own",
+          "call_cooldown_min": "Pause once the panel has closed the call",
           "capture_days": "Debug capture (days)",
           "capture_max_mb": "Debug capture: largest size on disk",
           "capture_bundle_hours": "Debug bundle: hours of capture to include",
           "video_size": "Picture size to ask for",
           "video_fps": "Frame rate to ask for",
+          "video_key_frame_seconds": "Ask for a key frame every",
           "video_bitrate": "Rate field of the video request"
         },
         "data_description": {
@@ -115,14 +118,18 @@
           "transcript_cloud_ok": "Only with this ticked is an engine used that is not known to be local.",
           "transcript_vad_ms": "Shorter shows text sooner and cuts sentences at short pauses.",
           "transcript_interim": "Home Assistant's speech-to-text gives one result per utterance. With this on, an utterance that goes on is transcribed again every second and a half, which costs the engine extra work.",
+          "transcript_voice_detector": "On, an utterance starts only when the detector of the Assist pipeline (microVAD) hears a voice; hiss and traffic start none. Off, the sound level decides, as up to 0.3.4. Turn it off if a visitor who speaks is not transcribed: the debug log of the call says what the detector heard.",
           "door_hold_seconds": "After a press the release is repeated in pulses for this long. 0 is one release. At most 30 s.",
           "door_hold_interval": "Set it to the lock-release time of the entrance panel. 3 s if that is not known.",
-          "call_cooldown": "The panel needs a while to end a call. Until then the next live view is refused instead of being placed.",
+          "call_cooldown": "The longest the next live view is refused after a call of our own. It applies as long as the panel has not closed its side of the call.",
+          "call_cooldown_min": "The panel closes its side of a call a moment after we hang up. From its last frame on that call the next live view waits this long, not the whole pause. A call refused as busy is then tried again after 2 s and 4 s. 0: always the whole pause.",
           "capture_days": "0 is off. Records every protocol frame and every event to disk for this many days, without sound, video or the token.",
           "capture_max_mb": "The oldest hours are deleted first. It pauses when less than 5 GB of the disk are free.",
           "capture_bundle_hours": "0 leaves the capture out of the bundle.",
-          "video_size": "The panel rounds it to a size it has. A 6741W gives 320x240, and 640x240 for 800x480. What came is in the diagnostics.",
-          "video_bitrate": "auto is the app's value: 0 for 320x240, 1000 for a larger picture."
+          "video_size": "A 6741W has two pictures: 320x240, and 640x240, which is one field of an interlaced picture and is to be shown at 4:3. Any larger size gives 640x240. Both show the same view. See docs/video-settings.md.",
+          "video_fps": "A 6741W sends about 15.5 pictures a second for 16 and for 30. It does not honour 5: it sent 12 a second with more loss.",
+          "video_key_frame_seconds": "0 leaves it to the panel, which sends a key frame every four seconds; a viewer that joins in between waits for the next one. Each request is a video request sent again, which a 6741W answers with a key frame about half a second later.",
+          "video_bitrate": "auto is the app's value: 0 for 320x240, 1000 for a larger picture. A 6741W honours it at 640x240: 0 gave 360 kbit/s, 512 gave 510, 1000 gave 1080."
         }
       }
     },

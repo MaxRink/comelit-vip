@@ -43,3 +43,10 @@ Added in 0.3.0:
   of the integration.
 - docs/intercom-view.yaml uses the WebRTC Camera card by AlexxIT (MIT) at run
   time.
+
+Added in 0.3.5:
+
+- tests/data/speech.alaw is tests/speech.wav of rhasspy/pymicro-vad
+  (Apache-2.0), converted to 8 kHz A-law. Used by the tests only.
+- The live transcript uses the voice detector of Home Assistant's Assist
+  pipeline (Apache-2.0), which is pymicro-vad, at run time.

@@ -153,11 +153,13 @@
           "door_hold_seconds": "Tür offen halten (s)",
           "door_hold_interval": "Abstand der Impulse beim Offenhalten",
           "call_cooldown": "Pause nach einem eigenen Anruf",
+          "call_cooldown_min": "Pause, sobald die Anlage den Anruf beendet hat",
           "capture_days": "Debug-Aufzeichnung (Tage)",
           "capture_max_mb": "Debug-Aufzeichnung: größte Größe",
           "capture_bundle_hours": "Debug-Paket: Stunden der Aufzeichnung",
           "video_size": "Angefragte Bildgröße",
           "video_fps": "Angefragte Bildrate",
+          "video_key_frame_seconds": "Schlüsselbild anfordern alle",
           "video_bitrate": "Rate-Feld der Videoanfrage"
         }
       }

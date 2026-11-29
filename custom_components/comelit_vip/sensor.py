@@ -112,6 +112,15 @@ class ComelitVipTimestamp(ComelitVipEntity, SensorEntity):
         """Return the time."""
         return getattr(self.hub, self._key)
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return what the end of the live view rests on, and what the pause after a call rests on."""
+        if self._key == "live_until":
+            return self.hub.live_limit()
+        if self._key == "cooldown_ends":
+            return {"ends_by": self.hub.cooldown_ended_by or None}
+        return None
+
     def _handle_hub_event(self, kind: str, data: dict) -> None:
         if kind in ("event", "connection", "live"):
             self.async_write_ha_state()

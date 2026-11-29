@@ -32,6 +32,7 @@ from .const import (
     CONNECTION_MAX_AGE,
     DEFAULT_CALL_BUDGET,
     DEFAULT_CALL_COOLDOWN,
+    DEFAULT_CALL_COOLDOWN_MIN,
     DEFAULT_CONVERSATION_SECONDS,
     DEFAULT_DOOR_HOLD_INTERVAL,
     DEFAULT_LIVE_VIEW_SECONDS,
@@ -68,6 +69,8 @@ from .const import (
     LIVE_VIEW_ARM_WINDOW,
     MANUFACTURER,
     MAX_DOOR_HOLD,
+    MAX_LIVE_VIEW_SECONDS,
+    MIN_LIVE_VIEW_SECONDS,
     MODE_AUTO,
     MODE_BUILDING,
     MODE_KIT,
@@ -126,6 +129,8 @@ RING_SNAPSHOT_DELAY = 0.4  # the panel offers media 0.2 s after the INVITE
 PREPARE_REPLIES_DELAY = 20.0  # after the start, when the text-to-speech engines are loaded
 TEARDOWN_WINDOW = 90.0
 LATE_FRAME_COOLDOWN = 5.0
+# A call refused as busy right after our own is tried again after these seconds, inside the switch-on.
+BUSY_RETRY = (2.0, 4.0)
 # How a door release went out, in the words of the sensor and the logbook.
 RELEASE_PATHS = {"ring": "in-ring", "answered_call": "in-call", "idle": "idle", "idle_after_reconnect": "idle"}
 
@@ -227,6 +232,7 @@ class ComelitVipHub:
         self.video_size: tuple[int, int] | None = None  # None: 320x240, or the larger picture with video_hd
         self.video_fps = DEFAULT_VIDEO_FPS
         self.video_bitrate: int | None = None  # None: the app's value for the size
+        self.video_key_seconds: float = 0  # ask for a key frame this often; 0 leaves it to the panel
         # Holding a door open: releases repeated for this long after a press. 0 is one release.
         self.door_hold_default: float | None = None
         self.door_hold_seconds: float = 0.0
@@ -262,10 +268,15 @@ class ComelitVipHub:
         self.press_log: deque[dict] = deque(maxlen=20)
         # After a call of our own the panel needs a while before it takes the next one.
         self.call_cooldown: float = DEFAULT_CALL_COOLDOWN
+        # And how long after the panel's last frame on the call, once it has closed its side.
+        self.call_cooldown_min: float = DEFAULT_CALL_COOLDOWN_MIN
+        self.cooldown_ended_by = ""  # what the pause that runs, or the last one, rests on
+        self.busy_retries = 0
         self.cooldown_ends: datetime | None = None
         self._cooldown_until = 0.0
         self._cooldown_timer: Callable[[], None] | None = None
         self._teardown_until = 0.0  # until then the panel may still be ending our last call
+        self._panel_closed = False  # the panel has closed its side of our last call
         # The long debug capture. What is stored of it: the days it was started with, and when it stops.
         self.capture = Capture(Path(hass.config.path(DOMAIN)) / "capture", [token])
         self.capture.meta = lambda: {"our": self.session.source, "mode": self.mode}
@@ -1468,11 +1479,12 @@ class ComelitVipHub:
         return german if str(self.hass.config.language).startswith("de") else english
 
     @callback
-    def _start_cooldown(self, seconds: float | None = None) -> None:
-        """Refuse calls of our own for a while; never shortens a pause that is running."""
-        seconds = self.call_cooldown if seconds is None else seconds
+    def _start_cooldown(self, seconds: float | None = None, *, shorten: bool = False) -> None:
+        """Refuse calls of our own for a while. Only ``shorten`` ends a pause that is running sooner."""
+        if seconds is None:
+            seconds, self.cooldown_ended_by = self.call_cooldown, "the fixed pause: the panel has not closed the call"
         loop = asyncio.get_running_loop()
-        if seconds <= 0 or loop.time() + seconds <= self._cooldown_until:
+        if seconds <= 0 or (not shorten and loop.time() + seconds <= self._cooldown_until):
             return
         self._cooldown_until = loop.time() + seconds
         self.cooldown_ends = self.now() + timedelta(seconds=seconds)
@@ -1488,10 +1500,27 @@ class ComelitVipHub:
         self._notify("live", {})
 
     @callback
-    def _on_late_frame(self) -> None:
-        """Wait a little longer: the panel is still ending our last call."""
-        if asyncio.get_running_loop().time() < self._teardown_until:
-            self._start_cooldown(LATE_FRAME_COOLDOWN)
+    def _on_late_frame(self, closed: bool = False) -> None:
+        """Take a frame on the call we released: the panel is still ending it, or has just ended it.
+
+        The pause after a call is as long as the option says only as long as
+        the panel says nothing. Once it has closed its side of the call, and
+        we have answered that, the pause ends ``call_cooldown_min`` after the
+        last frame on that call. A frame before that only puts the end off.
+        """
+        loop = asyncio.get_running_loop()
+        if loop.time() >= self._teardown_until:
+            return
+        if closed and not self._panel_closed:
+            self._panel_closed = True
+            if 0 < self.call_cooldown_min < self._cooldown_until - loop.time():
+                self.cooldown_ended_by = "the panel closed the call"
+                debug.logger("bus_guard").debug(
+                    "the panel closed our last call; the next one is possible in %.0f s", self.call_cooldown_min
+                )
+                self._start_cooldown(self.call_cooldown_min, shorten=True)
+                return
+        self._start_cooldown(max(LATE_FRAME_COOLDOWN, self.call_cooldown_min) if self._panel_closed else LATE_FRAME_COOLDOWN)
 
     def _forgive_busy(self, err: Exception) -> bool:
         """Return whether a refused call is the panel still ending our last one, which is no fault of the bus."""
@@ -2439,7 +2468,13 @@ class ComelitVipHub:
 
     def _video_request(self) -> dict:
         """Return what the options ask the panel for: picture size, frame rate, rate."""
-        return {"hd": self.video_hd, "size": self.video_size, "fps": self.video_fps, "bitrate": self.video_bitrate}
+        return {
+            "hd": self.video_hd,
+            "size": self.video_size,
+            "fps": self.video_fps,
+            "bitrate": self.video_bitrate,
+            "key_seconds": self.video_key_seconds,
+        }
 
     async def _start_call(self, target: str) -> VideoCall:
         """Give the relay a call towards one entrance.
@@ -2463,32 +2498,108 @@ class ComelitVipHub:
         by, self._armed_until = self._armed_by, 0.0
         if self.session.calls_active:
             raise RelayClosedError("a call is in progress")
-        call = VideoCall(self.session, target, logger=_MEDIA, sound=self._armed_sound, **self._video_request())
-        call.on_audio = self._on_call_audio
-        self.last_call = call
-        call.on_close = self._live_ended
-        # Never longer than the bus guard still allows in this minute.
-        limit = max(1.0, min(self.live_view_seconds, self.relay.guard.remaining(loop.time()) if self.relay else 0.0))
         now = datetime.now(UTC)
         self._live = {
             "target": target,
             "by": by,
             "started": loop.time(),
             "at": now,
-            "until": now + timedelta(seconds=limit),
+            # One call is never longer than the bus guard still allows in this minute.
+            "cap": self.relay.guard.remaining(loop.time()) if self.relay else 0.0,
+            "until": None,
             "reason": "",
+            "busy_retries": 0,
         }
+        self._live_schedule()
         self._notify("live", {})
         if self._armed_sound:
             self.transcript.begin(f"live-{now:%Y%m%d-%H%M%S}", "live_view")
-        _MEDIA.info("calling the entrance %s, started by %s, for at most %.0f s", target, by, limit)
-        try:
-            await call.open()
-        except BaseException:
-            self._live_ended()
-            raise
-        self._live_timer = loop.call_later(max(limit - (loop.time() - self._live["started"]), 0.1), self._live_expired)
+        _MEDIA.info("calling the entrance %s, started by %s, for at most %.0f s", target, by, self._live_limit())
+        for wait in (*BUSY_RETRY, None):
+            call = VideoCall(self.session, target, logger=_MEDIA, sound=self._armed_sound, **self._video_request())
+            call.on_audio = self._on_call_audio
+            self.last_call = call
+            try:
+                await call.open()
+                break
+            except ViperRefusedError as err:
+                # Busy right after a call of our own is the panel still ending that one. It is no
+                # strike for the bus guard, and worth a second and a third try before the user is refused.
+                if wait is None or err.cause != CAUSE_BUSY or loop.time() >= self._teardown_until:
+                    self._live_ended()
+                    raise
+                self._live["busy_retries"] += 1
+                self.busy_retries += 1
+                debug.logger("bus_guard").info("the panel is still busy with our last call; trying again in %.0f s", wait)
+                try:
+                    await asyncio.sleep(wait)
+                except BaseException:
+                    self._live_ended()
+                    raise
+                if self.session.calls_active:  # somebody rang meanwhile
+                    self._live_ended()
+                    raise RelayClosedError("a call is in progress") from err
+            except BaseException:
+                self._live_ended()
+                raise
+        call.on_close = self._live_ended
+        # The time runs from here: a wait for a busy panel is not taken from the picture.
+        self._live["opened"] = loop.time()
+        self._live_schedule()
+        self._notify("live", {})
         return call
+
+    def _live_limit(self) -> float:
+        """Return the seconds the live view that is up may last: what the slider says, as far as one call can carry it."""
+        cap = self._live["cap"] if self._live is not None else self.call_budget
+        return max(1.0, min(self.live_view_seconds, cap))
+
+    @callback
+    def _live_schedule(self) -> None:
+        """Set the end of the live view that is up: its start plus what the slider says now."""
+        live = self._live
+        if live is None:
+            return
+        loop = asyncio.get_running_loop()
+        left = live.get("opened", loop.time()) + self._live_limit() - loop.time()
+        live["until"] = self.now() + timedelta(seconds=max(left, 0.0))
+        if self._live_timer is not None:
+            self._live_timer.cancel()
+            self._live_timer = None
+        if "opened" in live:
+            self._live_timer = loop.call_later(max(left, 0.0), self._live_expired)
+
+    def set_live_view_seconds(self, seconds: float) -> None:
+        """Set how long a live view lasts, counted from its start. One that is up ends earlier or later at once.
+
+        A value below the time it has been up already ends it now. A value
+        above what one call can carry is kept for the next live view, and
+        this one ends where the call has to: ``live_limit`` says why.
+        """
+        self.live_view_seconds = float(min(max(seconds, MIN_LIVE_VIEW_SECONDS), MAX_LIVE_VIEW_SECONDS))
+        self._live_schedule()
+        self._notify("live", {})
+
+    def live_limit(self) -> dict:
+        """Return what the slider asks for, what the live view gets, and why that is less, for the entities."""
+        guard = self.relay.guard if self.relay is not None else None
+        cap = (
+            self._live["cap"]
+            if self._live is not None
+            else guard.remaining(asyncio.get_running_loop().time())
+            if guard
+            else 0.0
+        )
+        granted = max(1.0, min(self.live_view_seconds, cap))
+        limited = None
+        if granted < self.live_view_seconds and guard is not None:
+            limited = self._words(
+                f"Ein Anruf darf höchstens {cap:.0f} s dauern: der Bus-Wächter erlaubt {guard.budget:.0f} s Anruf pro Minute, "
+                "und die Anlage nimmt keinen zweiten Anruf an, solange der erste läuft",
+                f"one call may last {cap:.0f} s at most: the bus guard allows {guard.budget:.0f} s of call a minute, "
+                "and the panel takes no second call while the first is up",
+            )
+        return {"requested_seconds": self.live_view_seconds, "granted_seconds": round(granted), "limited_by": limited}
 
     @callback
     def _live_expired(self) -> None:
@@ -2496,7 +2607,7 @@ class ComelitVipHub:
         self._live_timer = None
         if self._live is None or self.relay is None:
             return
-        self._live["reason"] = f"the limit of {self.live_view_seconds:.0f} s"
+        self._live["reason"] = f"the limit of {self._live_limit():.0f} s"
         self._spawn(self.relay.end_session(), "comelit_vip.live_limit")
 
     @callback
@@ -2514,6 +2625,7 @@ class ComelitVipHub:
         call = self.last_call
         if call is not None and call.opened:
             self._teardown_until = asyncio.get_running_loop().time() + TEARDOWN_WINDOW
+            self._panel_closed = False
         self._start_cooldown()
         self._notify("live", {})
         if self.transcript.call_type == "live_view":
@@ -2533,12 +2645,10 @@ class ComelitVipHub:
                 "video": call.video_report() if call is not None else {},
                 "sound": bool(call is not None and call.voice),
                 "audio_frames": call.audio_frames if call is not None else 0,
-                "first_audio_ms": round((call.first_audio_at - live["started"]) * 1000)
-                if call is not None and call.first_audio_at is not None
-                else None,
-                "first_video_ms": round((call.first_video_at - live["started"]) * 1000)
-                if call is not None and call.first_video_at is not None
-                else None,
+                # From the switch-on, in ms: the panel's answer, our video request, the first video packet,
+                # the first key frame (first_video_ms), our voice request, the first sound.
+                **(call.timing(live["started"]) if call is not None else {"first_audio_ms": None, "first_video_ms": None}),
+                "busy_retries": live["busy_retries"],
                 # How often the sound was asked for again before it came.
                 "audio_nudges": call.audio_nudges if call is not None else 0,
                 "talk_back_frames_sent": call.talk_sent if call is not None else 0,

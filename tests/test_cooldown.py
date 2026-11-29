@@ -71,8 +71,9 @@ async def test_after_the_pause_the_next_call_goes_out(hass, on, panel):  # noqa:
     await _turn(hass, "off")
 
 
-async def test_busy_right_after_our_own_call_is_no_strike(hass, on, panel):  # noqa: F811
+async def test_busy_right_after_our_own_call_is_no_strike(hass, on, panel, monkeypatch):  # noqa: F811
     """The panel is still ending the call before: wait again, do not trip the bus guard."""
+    monkeypatch.setattr("custom_components.comelit_vip.hub.BUSY_RETRY", (0.01, 0.01))
     hub = on.runtime_data
     hub.call_cooldown = 0.05
     await _turn(hass, "on")

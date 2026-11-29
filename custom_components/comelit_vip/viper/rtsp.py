@@ -755,6 +755,9 @@ class RtspRelay:
             await self._reply(writer, 200, "OK", cseq, {"Public": "OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER"})
         elif method == "DESCRIBE":
             if not await self._try_call(writer, cseq, target):
+                # A refused client is done here. One that stays connected and asks again on a new
+                # connection every second, as a card does, would be counted as a client for ever.
+                client.gone = True
                 return
             await self._reply(
                 writer,
@@ -789,6 +792,7 @@ class RtspRelay:
             )
         elif method == "PLAY":
             if not await self._try_call(writer, cseq, target):
+                client.gone = True
                 return
             client.playing = True
             client.needs_key = True

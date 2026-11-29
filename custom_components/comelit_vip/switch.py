@@ -186,6 +186,8 @@ class ComelitVipLiveViewSwitch(ComelitVipEntity, SwitchEntity):
             "until": until.isoformat() if until else None,
             "remaining_seconds": max(round((until - self.hub.now()).total_seconds()), 0) if until else 0,
             "timeout": self.hub.live_view_seconds,
+            # What the live view gets of that, and why it is less.
+            **self.hub.live_limit(),
             # After a call the panel needs a while. Until then, on is refused.
             "cooldown_until": cooldown.isoformat() if cooldown else None,
             "cooldown_seconds": max(round((cooldown - self.hub.now()).total_seconds()), 0) if cooldown else 0,

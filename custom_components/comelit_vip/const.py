@@ -51,6 +51,9 @@ CONF_LOG_LEVEL: Final = "log_level"
 CONF_LOG_SUBSYSTEMS: Final = "log_subsystems"
 CONF_CALL_COOLDOWN: Final = "call_cooldown"
 DEFAULT_CALL_COOLDOWN: Final = 20
+# Once the panel has closed its side of our call, the pause ends this long after its last frame.
+CONF_CALL_COOLDOWN_MIN: Final = "call_cooldown_min"
+DEFAULT_CALL_COOLDOWN_MIN: Final = 5
 MAX_CALL_COOLDOWN: Final = 120
 CONF_CAPTURE_DAYS: Final = "capture_days"
 CONF_CAPTURE_MAX_MB: Final = "capture_max_mb"
@@ -63,6 +66,7 @@ CONF_LIVE_TRANSCRIPT: Final = "live_transcript"
 CONF_TRANSCRIPT_STT: Final = "transcript_stt"
 CONF_TRANSCRIPT_VAD_MS: Final = "transcript_vad_ms"
 CONF_TRANSCRIPT_INTERIM: Final = "transcript_interim"
+CONF_TRANSCRIPT_VAD: Final = "transcript_voice_detector"
 CONF_TRANSCRIPT_CLOUD_OK: Final = "transcript_cloud_ok"
 DEFAULT_TRANSCRIPT_VAD_MS: Final = 500
 EVENT_TRANSCRIPT_SEGMENT: Final = "transcript_segment"
@@ -99,6 +103,9 @@ CONF_LIVE_VIEW_SOUND: Final = "live_view_sound"
 CONF_VIDEO_HD: Final = "video_hd"  # before 0.3.3; read when no size is stored
 CONF_VIDEO_SIZE: Final = "video_size"
 CONF_VIDEO_FPS: Final = "video_fps"
+# Ask the panel for a key frame this often, in seconds. 0 leaves it to the panel, which sends one every four.
+CONF_VIDEO_KEY_SECONDS: Final = "video_key_frame_seconds"
+MAX_VIDEO_KEY_SECONDS: Final = 10
 CONF_VIDEO_BITRATE: Final = "video_bitrate"
 # What a 6741W is known to give: 320x240, and 640x240 fields for the 800x480 request. The others are to be tried.
 VIDEO_SIZES: Final = ["320x240", "640x240", "640x480", "800x480"]

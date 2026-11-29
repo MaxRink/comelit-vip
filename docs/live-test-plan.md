@@ -228,7 +228,7 @@ With a second person at the entrance and you next to the wall monitor.
 2. One long sentence of five seconds or more: interim text shows in italics
    and is replaced by the final text.
 3. Background noise only, a car, the door: no turns, or note what appears.
-   The detector is a simple energy one.
+   Up to 0.3.4 the detector was a simple energy one; see section 13.
 4. A quick reply appears as "Wir".
 5. After the call: last transcript. After a restart: still there.
 6. Diagnostics, `history.live_transcript`: send `end_of_speech_to_text_ms`
@@ -291,3 +291,59 @@ until a step is confirmed.
 3. Run `tools/capture_summary.py`. `not addressed to us: 0` and no unknown
    frames at those times: the monitor does not pass it on, and it cannot be
    done. Anything else: send the summary, not the capture.
+
+## 13. What 0.3.5 changed
+
+Debug logging on for `satellite`, `bus_guard` and `media`.
+
+### The transcript and noise
+
+1. Live transcript on. Live view with sound, 30 s, nobody at the door. Expect
+   no visitor turn. The log has `sound of the call: ... voice for 0 ms, at
+   most 0.0x (microvad), 0 turn(s)` and no `transcribed` line.
+2. The same with somebody saying a sentence at the door. Expect one turn, and
+   a `transcribed` line ending in `(microvad): kept`.
+3. If the sentence is missing: note `at most` of the `sound of the call`
+   line. Below 0.5 the detector did not take the voice for one. Turn **Tell a
+   voice from noise with the voice detector of Assist** off and repeat 1 and
+   2; the lines then say `(energy)`.
+4. Somebody says only "Ja". Expect no turn and `dropped, a filler word alone`.
+
+Unknown until this is done: how the detector takes a real voice over the
+panel's microphone. It was made for 16 kHz sound and gets 8 kHz here.
+
+### The slider
+
+1. Slider at 30. Live view on. Move the slider to 15: **Kamera live endet**
+   jumps to 15 s after the start, and the view ends there.
+2. On again after the pause. Move the slider to 40: the end moves out, the
+   view lasts 40 s.
+3. On again. Move the slider to 120: the end is 45 s after the start, less
+   what was used of the minute before, and the sensor's `limited_by` says so.
+4. With no live view up, move the slider: nothing is called.
+
+### The pause
+
+1. Live view on, off. **Wieder möglich** shows about 5 s, and `ends_by` is
+   `the panel closed the call`. The log has `the panel closed our last call`.
+2. On again as soon as it allows. Expect the call to come up. If the log has
+   `still busy with our last call; trying again`, note how often, and whether
+   it came up; then raise **Pause once the panel has closed the call**.
+3. Three live views of 10 s back to back like this. Watch the wall monitor:
+   it must not show "device busy". If it does, set the option to 0 and send
+   the log.
+
+Unknown until this is done: whether a 6741W takes a call 5 s after it closed
+the last. It was seen to take one after 20 s.
+
+### The first picture
+
+1. One live view with **Ask for a key frame every** at 0, one at 1. In the
+   browser, note how long the picture stands still at the start.
+2. From `calls_of_our_own.recent`: `video.key_frames`, `video.video_requests`,
+   `video.sequence_gaps`, `video.kbps` of both. Expect about one key frame a
+   second at 1, and no more gaps than at 0.
+
+Unknown until this is done: whether the panel sends a key frame for every
+request when they come every second, and whether the still at the start is
+the wait for a key frame at all.

@@ -68,11 +68,15 @@ class ComelitVipDoorHold(ComelitVipEntity, RestoreNumber):
 
 
 class ComelitVipLiveViewTimeout(ComelitVipEntity, RestoreNumber):
-    """How long the next call of our own to the entrance may last.
+    """How long a live view lasts, counted from when it was switched on.
 
     It starts at the option Longest call to the entrance and keeps what was
-    set here across a restart. The bus guard caps it further: a call never
-    lasts longer than the seconds of call still allowed in that minute.
+    set here across a restart. Moved while a live view is up, it ends that
+    one earlier or later: the end is its start plus the new value, and a
+    value below the time it has been up ends it at once. The bus guard caps
+    it: one call never lasts longer than the seconds of call still allowed
+    in that minute, and the panel takes no second call while the first is
+    up. What was granted, and why it is less, is on the sensor of the end.
     """
 
     _attr_entity_category = EntityCategory.CONFIG
@@ -105,10 +109,9 @@ class ComelitVipLiveViewTimeout(ComelitVipEntity, RestoreNumber):
         return self.hub.live_view_seconds
 
     async def async_set_native_value(self, value: float) -> None:
-        """Set the timeout of the next call."""
-        self.hub.live_view_seconds = value
+        """Set the length of the live view: of the one that is up, and of the next."""
+        self.hub.set_live_view_seconds(value)
         self.async_write_ha_state()
-        self.hub._notify("live", {})
 
 
 class ComelitVipTalkVolume(ComelitVipEntity, RestoreNumber):

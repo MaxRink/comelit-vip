@@ -114,6 +114,7 @@ class VideoCall:
         sound: bool = False,
         size: tuple[int, int] | None = None,
         fps: int = VIDEO_FPS,
+        key_seconds: float = 0,
     ) -> None:
         self.session = session
         self.target = target
@@ -127,6 +128,9 @@ class VideoCall:
         # Passes on one decodable video stream; closed after a loss until the next key frame.
         self.gate = VideoGate(self.request_key_frame, logger or _LOGGER)
         self._key_asked = 0.0
+        # Ask for a key frame this often. 0: only when a viewer joins or after a loss.
+        self.key_seconds = key_seconds
+        self.video_requests = 0
         # Whether the sound is open. Only ever on a call that was answered.
         self.voice = False
         self.talk_received = 0
@@ -138,7 +142,10 @@ class VideoCall:
         self._audio_offered = 0
         self.queue_drops = 0
         # Loop times, for the timeline of a ring.
-        self.first_video_at: float | None = None
+        self.answered_at: float | None = None  # the panel answered our INVITE
+        self.video_asked_at: float | None = None  # the first video request went out
+        self.first_packet_at: float | None = None  # the first video packet came, key frame or not
+        self.first_video_at: float | None = None  # the first one a decoder can start at
         self.first_audio_at: float | None = None
         self.voice_asked_at: float | None = None
         self.opened = False  # a call of our own that the panel accepted
@@ -174,6 +181,7 @@ class VideoCall:
         self._watcher: asyncio.Task | None = None
         self._media_watcher: asyncio.Task | None = None
         self._refresher: asyncio.Task | None = None
+        self._keyer: asyncio.Task | None = None
         self._nudger: asyncio.Task | None = None
         self._last_media: float | None = None
         # What the panel still has to be told, if a close was cut short.
@@ -214,6 +222,7 @@ class VideoCall:
             await conn.send(invite, FLAG_SYN)
             initial = await conn.wait(timeout=timeout)
             conn.acknowledgement = initial.sequence
+            self.answered_at = asyncio.get_running_loop().time()
 
             self.udp_handle = await self.session.open_channel("UDPM")
             await conn.send(_CAPABILITIES, FLAG_DATA)
@@ -281,6 +290,8 @@ class VideoCall:
         self._watcher = asyncio.create_task(watch, name="comelit_vip.call_watch")
         self._media_watcher = asyncio.create_task(self._watch_media(), name="comelit_vip.call_media")
         self._refresher = asyncio.create_task(self._refresh_video(), name="comelit_vip.call_refresh")
+        if self.key_seconds > 0:
+            self._keyer = asyncio.create_task(self._ask_key_frames(), name="comelit_vip.call_keys")
 
     async def open_voice(self) -> None:
         """Open the sound on the channels this call already has.
@@ -460,6 +471,8 @@ class VideoCall:
             if self.on_audio is not None:
                 self.on_audio(packet.payload)
         else:
+            if self.first_packet_at is None:
+                self.first_packet_at = self._last_media
             if not self.gate.accept(packet, handle, self._last_media):
                 return
             self.frames += 1
@@ -502,16 +515,24 @@ class VideoCall:
     async def _request_video(self) -> None:
         if self.conn is None or self.video_handle is None:
             return
+        self.video_requests += 1
+        if self.video_asked_at is None:
+            self.video_asked_at = asyncio.get_running_loop().time()
         await self.conn.send(
             _VIDEO_OFFER + struct.pack("<H", self.video_handle) + _video_settings(self.resolution, self.bitrate, self.fps),
             FLAG_DATA,
         )
 
     def request_key_frame(self) -> None:
-        """Ask the panel for video again, which has been seen to bring a key frame sooner. At most once a second.
+        """Ask the panel for video again, which brings a key frame. At most once a second.
 
-        The protocol has no request for a key frame as such. Called when a
-        viewer joins and when the stream has to wait for one after a loss.
+        The protocol has no request for a key frame as such. A 6741W sends
+        one every 64 pictures, about four seconds, and one about half a
+        second after a video request: in a recording of 2026-11-29 the
+        request repeated 15.0 s into the call was followed by a key frame at
+        15.5 s, between two that were four seconds apart. Called when a
+        viewer joins, when the stream has to wait for one after a loss, and
+        every ``key_seconds`` if that is set.
         """
         try:
             now = asyncio.get_running_loop().time()
@@ -531,6 +552,7 @@ class VideoCall:
         return {
             **report,
             "queue_drops": self.queue_drops,
+            "video_requests": self.video_requests,
             # What was asked for, next to what came (width, height, fps and kbps above).
             "requested": {
                 "width": self.resolution[0],
@@ -541,6 +563,27 @@ class VideoCall:
             "granted_as_requested": (width, height) == self.resolution if width else None,
             # One field of an interlaced picture per frame: half the lines. Show it at 4:3.
             "half_height_fields": half_height,
+        }
+
+    async def _ask_key_frames(self) -> None:
+        """Ask for a key frame every ``key_seconds``, so that a viewer who joins late has a picture sooner."""
+        while True:
+            await asyncio.sleep(max(self.key_seconds, 1.0))
+            self.request_key_frame()
+
+    def timing(self, since: float) -> dict:
+        """Return when the steps to the first picture and the first sound happened, in ms after ``since``."""
+
+        def ms(at: float | None) -> int | None:
+            return round((at - since) * 1000) if at is not None else None
+
+        return {
+            "answer_ms": ms(self.answered_at),
+            "video_request_ms": ms(self.video_asked_at),
+            "first_video_packet_ms": ms(self.first_packet_at),
+            "first_video_ms": ms(self.first_video_at),
+            "voice_request_ms": ms(self.voice_asked_at),
+            "first_audio_ms": ms(self.first_audio_at),
         }
 
     async def _refresh_video(self) -> None:
@@ -627,10 +670,10 @@ class VideoCall:
                 self.log.debug("video of the call to %s: %s", self.target, self.video_report())
             if self.on_close is not None:
                 self.on_close()
-        for task in (self._watcher, self._media_watcher, self._refresher, self._talker, self._nudger):
+        for task in (self._watcher, self._media_watcher, self._refresher, self._keyer, self._talker, self._nudger):
             if task is not None:
                 await end_task(task)
-        self._watcher = self._media_watcher = self._refresher = self._talker = self._nudger = None
+        self._watcher = self._media_watcher = self._refresher = self._keyer = self._talker = self._nudger = None
         if self._voice_conn is not None:
             voice_conn, self._voice_conn = self._voice_conn, None
             if not voice_conn.ended.is_set() and not voice_conn.failed and not self.released:
