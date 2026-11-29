@@ -12,6 +12,7 @@ from fake_panel import ENTRANCE, FakePanel, until
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from options_form import grouped
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.comelit_vip.const import (
@@ -414,7 +415,7 @@ async def test_options_set_mode_and_leave_timing_to_it(hass, entry):
         free_port = sock.getsockname()[1]
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_MONITOR_MODE: MODE_BUILDING, CONF_RTSP_PORT: free_port}
+        result["flow_id"], grouped({CONF_MONITOR_MODE: MODE_BUILDING, CONF_RTSP_PORT: free_port})
     )
     await hass.async_block_till_done()
 

@@ -33,6 +33,7 @@ async def async_setup_entry(
             ComelitVipTimestamp(hub, "cooldown_ends"),
             ComelitVipLastDoorRelease(hub),
             ComelitVipCaptureSize(hub),
+            ComelitVipLastLiveView(hub),
             ComelitVipLiveTranscript(hub),
             ComelitVipLastTranscript(hub),
         ]
@@ -183,6 +184,8 @@ class ComelitVipCaptureSize(ComelitVipEntity, SensorEntity):
     _attr_suggested_display_precision = 1
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "debug_capture"
+    # A debug tool: there, but not on the device page of a new installation until it is enabled.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, hub: ComelitVipHub) -> None:
         """Initialize the entity."""
@@ -205,6 +208,40 @@ class ComelitVipCaptureSize(ComelitVipEntity, SensorEntity):
 
     def _handle_hub_event(self, kind: str, data: dict) -> None:
         if kind == "capture":
+            self.async_write_ha_state()
+
+
+class ComelitVipLastLiveView(ComelitVipEntity, SensorEntity):
+    """When the entrance was last called from here, with what was measured: for a dashboard, without a download."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "last_live_view"
+    _unrecorded_attributes = frozenset(
+        {"video", "audio_start", "video_rate", "key_frames", "latency", "last_experiment", "after_last_call", "switches"}
+    )
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "last_live_view")
+
+    @property
+    def available(self) -> bool:
+        """Return True: what was measured is as true with the link down."""
+        return True
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return when the last call of our own started."""
+        return datetime.fromisoformat(self.hub.live_log[-1]["at"]) if self.hub.live_log else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return its times, its video, how its sound started, the latencies, and the last timing experiment."""
+        return self.hub.last_live_report()
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind in ("live", "experiment"):
             self.async_write_ha_state()
 
 

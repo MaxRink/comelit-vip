@@ -2,6 +2,92 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.6 - 2026-11-30
+
+An experiment build. On a 6741W the sound of a live view starts 5.7 s after
+the switch, 2.4 s after the picture, and nothing in 0.3.5 moved that. This
+release changes nothing about a call unless it is told to, and brings the
+switches and the measurements to find out on the panel what does move it.
+Tested against the fake panel only. See `docs/upgrade-0.3.6.md` and
+`docs/experiment-plan-audio-start.md`.
+
+### Added
+
+- Experiment switches for calls of our own. Each changes one thing on the
+  wire and is off by default: the order of the voice and the video request
+  (`order`: together, voice_first with `video_delay_ms`, video_first,
+  voice_only), our own answer frame as on an answered ring (`send_answer`),
+  the UDPM channel opened with the media channels as on a ring
+  (`udpm_late`), no asking again for the sound (`nudges`), when our own
+  sound starts (`backchannel`: on_request, after_first_audio, off), silence
+  or two seconds of very low noise (`fill`), other capability bytes
+  (`capabilities`). The option **Experiment switches for calls of our own**
+  sets them for every live view; a timing experiment sets them per call.
+- The action `comelit_vip.run_timing_experiment`. It places live views one
+  after another, each as one of the variants given, and writes one JSON file
+  per run under `comelit_vip/experiments` in the configuration folder: every
+  call with its times, its frames and how its sound started, and the median
+  and 90th percentile per variant. It fires `comelit_vip_experiment_done`.
+  At most 20 calls of at most 45 s. It waits for the pause after each call
+  and for the bus guard, and counts its calls for the guard. It ends at the
+  first refusal, guard trip or ring, and does not start during a ring, a
+  call or a live view, or outside the hours given. Only silence goes to the
+  entrance and what a card or an automation would say meanwhile is dropped.
+  `comelit_vip.stop_timing_experiment` ends a run.
+- The frames of each call of our own and of each ring in the diagnostics,
+  under `history.wire_timelines`: every frame sent and received with its ms
+  from the start, opcode, handle and meaning. Media is its first packets and
+  a count per stream. The last eight are kept.
+- How the sound of a call started, in `calls_of_our_own.recent[].debug`: the
+  level of each of its first 50 frames, how long they were silence, and the
+  RTP sequence number and timestamp of the first. With it the video rate
+  before the sound and with it, every key frame, and how long after each
+  video request the next key frame came.
+- More times per call: when the panel asked for our sound, when the voice
+  status went out, when our first frame of sound went out.
+- How soon after a call the next one was tried and whether the panel took
+  it: `after_last_call` and `accepted` in each call record.
+- What the clients of the RTSP relay did and when, in
+  `history.rtsp_clients`: connect, DESCRIBE, its answer, SETUP per track,
+  PLAY, the first packet sent per track. That is the part between the relay
+  and go2rtc, apart from the panel's.
+- What the voice detector decided, in `history.live_transcript`: per
+  utterance its length, the ms of voice in it and the verdict; per second of
+  a call the ms of voice, the detector's highest answer and the level.
+  Figures only, never a word.
+- The sensor **Last live view** with all of that as attributes, for a
+  dashboard.
+- `experiments` in the diagnostics: the switches of the options, the run in
+  progress, the last ten result files with their summaries.
+- The debug capture records all of it (`timeline`, `rtsp`, `vad`,
+  `experiment`, and the larger `call`), and `tools/capture_summary.py`
+  prints it.
+- `docs/intercom-view.yaml` is a dashboard of two views now, "Türklingel"
+  and "Technik", in the sections layout. `docs/intercom-view-generic.yaml`
+  is the same with the integration's default entity ids.
+
+### Changed
+
+- The options form is in collapsible groups: Live view, Picture, Talking and
+  speech, Door, Ring, Recording and troubleshooting, Connection. Only the
+  first is open. What a normal owner never needs is in groups called
+  Advanced. Every field is explained, in English and in German, with what
+  was measured on a 6741W where that is known. The options are stored as
+  before. Home Assistant's advanced mode is not used: it is deprecated and
+  goes in 2027.6.
+- An error of the options form is shown at the top of the form, not at the
+  field.
+- On a new installation the switches **Protocol trace** and **Debug
+  capture**, the sensor **Debug capture size**, the button **Capture debug
+  bundle** and the select **Log level** are disabled until enabled. An
+  installation that has them keeps them as they are. **Responder mode** is a
+  configuration entity.
+
+### Not changed
+
+- A call without a switch set puts the frames of 0.3.5 on the wire, in the
+  order of 0.3.5. A test holds that order.
+
 ## 0.3.5 - 2026-11-30
 
 Answers what 0.3.4 showed on a 6741W in one evening. Tested against the fake

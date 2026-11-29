@@ -9,6 +9,7 @@ from datetime import datetime
 import pytest
 from fake_panel import ENTRANCE, until
 from homeassistant.exceptions import HomeAssistantError
+from options_form import grouped
 from test_live_switch import _entity, _turn
 from test_live_view import on, panel  # noqa: F401
 from test_relay import relay, talk  # noqa: F401
@@ -253,7 +254,7 @@ async def test_options_reach_the_hub(hass, on, panel):  # noqa: F811
         CONF_CALL_COOLDOWN_MIN: 8,
         CONF_TRANSCRIPT_VAD: False,
     }
-    result = await hass.config_entries.options.async_configure(flow["flow_id"], wanted)
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], grouped(wanted))
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()  # the new port reloads the entry
 

@@ -60,6 +60,8 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Comelit
         "recent_calls": list(hub.call_log),
         "bus_guard": hub.guard_report(),
         "calls_of_our_own": hub.live_report(),
+        # Timing experiments: the switches of the options, the run in progress, the last result files.
+        "experiments": await hub.experiments_report(),
         "link": {
             "seconds_since_last_rx": round(hass.loop.time() - hub.session.last_rx, 1) if hub.session.last_rx else None,
             "connects": hub.connects,

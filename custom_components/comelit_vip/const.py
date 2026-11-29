@@ -127,6 +127,10 @@ GRAB_SECONDS: Final = 10
 GRAB_MAX_SECONDS: Final = 60
 GRAB_INTERVAL: Final = 30.0  # at most one grab in this many seconds
 SERVICE_GRAB_VIDEO: Final = "grab_video"
+SERVICE_RUN_EXPERIMENT: Final = "run_timing_experiment"
+SERVICE_STOP_EXPERIMENT: Final = "stop_timing_experiment"
+# Switches for calls of our own, as one line: a variant of experiment.py. Empty is 0.3.5.
+CONF_EXPERIMENT: Final = "experiment"
 EVENT_VIDEO_GRABBED: Final = "video_grabbed"
 # Seconds per minute the relay's own calls may hold the shared bus.
 DEFAULT_CALL_BUDGET: Final = 45

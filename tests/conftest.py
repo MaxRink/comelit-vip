@@ -1,6 +1,7 @@
 """Shared fixtures. Home Assistant fixtures load only when pytest-homeassistant-custom-component is installed."""
 
 import importlib.util
+from unittest.mock import PropertyMock, patch
 
 import pytest
 
@@ -19,6 +20,17 @@ if _HAS_HA:
             from homeassistant.setup import async_setup_component
 
             assert await async_setup_component(request.getfixturevalue("hass"), "homeassistant", {})
+
+    @pytest.fixture(autouse=True)
+    def debug_entities_enabled(request):
+        """Enable the debug entities, which a new installation has disabled; ``new_install`` leaves them as they come."""
+        if "new_install" in request.keywords:
+            yield
+            return
+        with patch(
+            "homeassistant.helpers.entity.Entity.entity_registry_enabled_default", new_callable=PropertyMock, return_value=True
+        ):
+            yield
 
     @pytest.fixture(autouse=True)
     def no_real_ffmpeg(request, monkeypatch):

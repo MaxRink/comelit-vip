@@ -23,8 +23,10 @@ import contextlib
 import logging
 import secrets
 import struct
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Sequence
+from datetime import UTC, datetime
 
 from .call import VideoCall
 from .h264 import NAL_IDR, nal_units, starts_key_frame
@@ -171,6 +173,35 @@ class _Client:
         self.audio_generation = -1
         # A viewer gets video from a key frame on; what comes before one cannot be decoded.
         self.needs_key = True
+        # When this client did what, for the diagnostics: the relay's part of a slow start, apart from the panel's.
+        self.connected = datetime.now(UTC)
+        self.times: dict[str, float] = {}
+        self.agent = ""
+        self.backchannel_asked = False
+        self.sent = [0, 0]  # video and sound packets
+        self.mark("connect")
+
+    def mark(self, step: str) -> None:
+        """Remember when ``step`` happened first."""
+        self.times.setdefault(step, time.monotonic())
+
+    def report_age(self) -> float:
+        """Return the seconds since this client connected."""
+        return time.monotonic() - self.times["connect"]
+
+    def report(self) -> dict:
+        """Return the steps of this client in ms after it connected."""
+        start = self.times["connect"]
+        return {
+            "connected_at": self.connected.isoformat(timespec="milliseconds"),
+            "local": self.local,
+            "user_agent": self.agent[:60],
+            "asked_for_backchannel": self.backchannel_asked,
+            "playing": self.playing,
+            **{f"{step}_ms": round((at - start) * 1000) for step, at in self.times.items() if step != "connect"},
+            "video_packets_sent": self.sent[0],
+            "audio_packets_sent": self.sent[1],
+        }
 
     @property
     def local(self) -> bool:
@@ -207,6 +238,8 @@ class _Client:
             self.ssrc,
         )
         self.sequence = (self.sequence + 1) & 0xFFFF
+        self.mark("first_video_sent")  # the wait after "play" is the wait for a key frame
+        self.sent[0] += 1
         rtp = header + packet.payload
         return b"$" + bytes((self.interleaved[0],)) + struct.pack(">H", len(rtp)) + rtp
 
@@ -229,6 +262,8 @@ class _Client:
             self.audio_ssrc,
         )
         self.audio_sequence = (self.audio_sequence + 1) & 0xFFFF
+        self.mark("first_audio_sent")
+        self.sent[1] += 1
         rtp = header + packet.payload
         return b"$" + bytes((self.audio_channel or 0,)) + struct.pack(">H", len(rtp)) + rtp
 
@@ -288,6 +323,13 @@ class RtspRelay:
         self.waiting_for_key = 0  # video packets not sent to a viewer that had no key frame yet
         # Somebody uses the call without an RTSP connection, for example to say something.
         self.holds = 0
+        # The last clients that left, and a callback that takes each as it leaves.
+        self.client_log: deque[dict] = deque(maxlen=20)
+        self.on_client_gone: Callable[[dict], None] | None = None
+
+    def clients_report(self) -> dict:
+        """Return what the RTSP clients did and when: the part between the relay and go2rtc or ffmpeg."""
+        return {"connected": [client.report() for client in self._clients], "recent": list(self.client_log)}
 
     @property
     def viewers(self) -> int:
@@ -679,6 +721,10 @@ class RtspRelay:
         finally:
             self.log.debug("RTSP client gone: %s", peer)
             self._drop(client)
+            if len(client.times) > 1:  # it asked for something
+                self.client_log.append({**client.report(), "gone_ms": round(client.report_age() * 1000)})
+                if self.on_client_gone is not None:
+                    self.on_client_gone(self.client_log[-1])
             if task is not None:
                 self._sessions.discard(task)
 
@@ -747,6 +793,8 @@ class RtspRelay:
     ) -> None:
         method, url, headers = request
         cseq = headers.get("cseq", "0")
+        client.agent = headers.get("user-agent", client.agent)
+        client.mark(method.lower())
         target = self._target_of(url)
         if target is None:
             await self._reply(writer, 404, "Not Found", cseq)
@@ -759,13 +807,15 @@ class RtspRelay:
                 # connection every second, as a card does, would be counted as a client for ever.
                 client.gone = True
                 return
+            client.backchannel_asked = BACKCHANNEL_REQUIRE in headers.get("require", "")
+            client.mark("describe_answered")  # the wait before it is the call being set up
             await self._reply(
                 writer,
                 200,
                 "OK",
                 cseq,
                 {"Content-Type": "application/sdp", "Content-Base": url.rstrip("/") + "/"},
-                self._sdp(target, BACKCHANNEL_REQUIRE in headers.get("require", ""), self._sound_open()),
+                self._sdp(target, client.backchannel_asked, self._sound_open()),
             )
         elif method == "SETUP":
             transport = headers.get("transport", "")
@@ -774,6 +824,7 @@ class RtspRelay:
                 return
             pair = _interleaved(transport)
             track = _track_of(url)
+            client.mark(f"setup_track{track}")
             if track == TRACK_AUDIO:
                 client.audio_channel = pair[0]
             elif track == TRACK_BACKCHANNEL:

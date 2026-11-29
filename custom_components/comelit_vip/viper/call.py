@@ -32,12 +32,15 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import itertools
 import logging
+import math
 import secrets
 import struct
 from collections.abc import AsyncIterator, Callable, Coroutine
 
 from .ctp import (
+    ANSWER,
     FLAG_DATA,
     FLAG_DATA_FIN,
     FLAG_SYN,
@@ -49,7 +52,7 @@ from .ctp import (
     encode_logaddr,
     parse_media_request,
 )
-from .h264 import VideoGate
+from .h264 import VideoGate, starts_key_frame
 from .rtp import RtpPacket, build_rtp_packet, parse_rtp_packet
 from .session import CtpConnection, ViperError, ViperRefusedError, ViperSession, ViperTimeoutError
 from .tasks import end_task
@@ -98,6 +101,60 @@ AUDIO_PAYLOAD_TYPES = (0, 8)  # G.711
 MEDIA_SILENCE = 2.0
 _MEDIA_POLL = 0.2
 
+# What an experiment may change about a call of our own. The defaults are what 0.3.5 does on the wire.
+EXPERIMENT_DEFAULTS: dict = {
+    # together: voice status, audio request, video request, in one go.
+    # voice_first: the video request follows ``video_delay_ms`` later.
+    # video_first: video request at once; voice status and audio request after the first video packet.
+    # voice_only: no video request at all.
+    "order": "together",
+    "video_delay_ms": 500,
+    "send_answer": False,  # send our own 0x000C after the panel's, as on an answered ring
+    "udpm_late": False,  # open UDPM after the panel's 0x000C, with the media channels, as on a ring
+    "nudges": True,  # ask for the sound again while none has come; a ring never does
+    # When our own sound starts to go out: when the voice is open (on_request),
+    # after the panel's first sound (after_first_audio), never (off).
+    "backchannel": "on_request",
+    "fill": "silence",  # what goes out while nobody talks: silence, or two seconds of very low noise first
+    "capabilities": "",  # eight bytes in hex to send instead of the app's 0003490027000000
+    "mute": False,  # drop anything given to talk() and say(): only the fill goes out
+}
+ORDERS = ("together", "voice_first", "video_first", "voice_only")
+BACKCHANNELS = ("on_request", "after_first_audio", "off")
+FILLS = ("silence", "noise")
+VIDEO_FIRST_WAIT = 5.0  # video_first: the voice is opened after this long even without a video packet
+NOISE_FRAMES = 100  # fill "noise": two seconds, then silence
+AUDIO_START_FRAMES = 50  # the first second of the panel's sound is looked at frame by frame
+QUIET_DBFS = -50.0
+_MARKS = 200  # how many key frames and video requests one call remembers
+
+
+def _alaw_magnitude(byte: int) -> int:
+    byte ^= 0x55
+    exponent, value = (byte >> 4) & 7, ((byte & 0x0F) << 4) + 8
+    return (value + 0x100) << (exponent - 1) if exponent else value
+
+
+_ALAW_MAGNITUDE = [_alaw_magnitude(byte) for byte in range(256)]
+
+
+def alaw_dbfs(alaw: bytes) -> float:
+    """Return the level of an A-law frame in dB below full scale. Digital silence is about -72."""
+    mean = sum(_ALAW_MAGNITUDE[byte] for byte in alaw) / len(alaw) if alaw else 8.0
+    return round(20 * math.log10(max(mean, 1.0) / 32768), 1)
+
+
+def _noise() -> bytes:
+    """One second of the quietest sound A-law has that is not silence: samples of +-8 and +-24 of 32768."""
+    codes, state, out = (0xD5, 0x55, 0xD4, 0x54), 1, bytearray()
+    for _ in range(8000):
+        state = (state * 1103515245 + 12345) & 0x7FFFFFFF
+        out.append(codes[(state >> 16) & 3])
+    return bytes(out)
+
+
+TALK_NOISE = _noise()
+
 
 class VideoCall:
     """A receive-only video call; open it, then iterate :meth:`packets`."""
@@ -115,8 +172,11 @@ class VideoCall:
         size: tuple[int, int] | None = None,
         fps: int = VIDEO_FPS,
         key_seconds: float = 0,
+        experiment: dict | None = None,
     ) -> None:
         self.session = session
+        # The switches of an experiment; unknown keys are somebody else's.
+        self.x = {**EXPERIMENT_DEFAULTS, **(experiment or {})}
         self.target = target
         # A ring in progress to take part in, instead of placing a call. The
         # session owns that connection: closing this never hangs it up.
@@ -183,7 +243,21 @@ class VideoCall:
         self._refresher: asyncio.Task | None = None
         self._keyer: asyncio.Task | None = None
         self._nudger: asyncio.Task | None = None
+        self._late: asyncio.Task | None = None  # the half of the setup an experiment puts off
         self._last_media: float | None = None
+        # For the look at how the sound starts, how the video rate moves with it, and what a video request brings.
+        self._no_video = sound and inbound is None and self.x["order"] == "voice_only"
+        self.media_start_timeout = 2 * MEDIA_START_TIMEOUT if self._no_video else MEDIA_START_TIMEOUT
+        self.panel_audio_at: float | None = None  # the panel named where it wants our sound
+        self.voice_status_at: float | None = None
+        self.first_talk_at: float | None = None  # our first frame of sound went out
+        self.audio_start: list[tuple[float, int, int, float]] = []  # when, sequence, timestamp, level
+        self._rate = {False: [0, 0, 0, 0.0, 0.0], True: [0, 0, 0, 0.0, 0.0]}  # packets, bytes, pictures, first, last
+        self.key_frames_at: list[float] = []
+        self._key_timestamp: int | None = None
+        self.video_requests_at: list[float] = []
+        self._video_seen = asyncio.Event()
+        self._audio_seen = asyncio.Event()
         # What the panel still has to be told, if a close was cut short.
         self._release_conn: CtpConnection | None = None
         self._pending_handles: list[int] = []
@@ -224,10 +298,16 @@ class VideoCall:
             conn.acknowledgement = initial.sequence
             self.answered_at = asyncio.get_running_loop().time()
 
-            self.udp_handle = await self.session.open_channel("UDPM")
-            await conn.send(_CAPABILITIES, FLAG_DATA)
+            x = self.x
+            if not x["udpm_late"]:
+                self.udp_handle = await self.session.open_channel("UDPM")
+            await conn.send(bytes.fromhex(x["capabilities"]) if x["capabilities"] else _CAPABILITIES, FLAG_DATA)
             await conn.wait(opcode=OP_CAPABILITIES, timeout=timeout)
             await conn.wait(opcode=OP_SETUP_ACK, timeout=timeout)
+            if x["send_answer"]:
+                await conn.send(ANSWER, FLAG_DATA)
+            if x["udpm_late"]:
+                self.udp_handle = await self.session.open_channel("UDPM")
 
             await self._open_media_channels()
 
@@ -237,13 +317,21 @@ class VideoCall:
                 request = parse_media_request(reply.body)
                 if request is not None:
                     self.tx_handle = request[1]  # where the panel wants our audio
+                    self.panel_audio_at = asyncio.get_running_loop().time()
 
-            if self.sound:
+            order = x["order"]
+            if not self.sound:
+                await self._request_video()
+            elif order == "video_first":
+                await self._request_video()
+                if not self._closed:
+                    self._late = asyncio.create_task(self._voice_after_video(conn), name="comelit_vip.call_late")
+            else:
                 # The order of an answered ring, at the setup of our own call:
                 # a panel has been seen to ignore a voice status that comes later.
-                await self._voice_on(conn, offered=True)
-            else:
-                await self._request_video()
+                await self._voice_on(conn, offered=True, video=order == "together")
+                if order == "voice_first" and not self._closed:
+                    self._late = asyncio.create_task(self._video_later(), name="comelit_vip.call_late")
             self.opened = True
             self._start_tasks(self._watch_release())
         except BaseException as err:
@@ -269,6 +357,19 @@ class VideoCall:
         for handle in (self.audio_handle, self.video_handle, self.media_handle):
             self.session.set_binary_handler(handle, self._on_media)
         self.session.set_media_sink(self._on_media)
+
+    async def _video_later(self) -> None:
+        """Experiment ``voice_first``: the video request, ``video_delay_ms`` after the voice."""
+        await asyncio.sleep(self.x["video_delay_ms"] / 1000)
+        with contextlib.suppress(ViperError, OSError):
+            await self._request_video()
+
+    async def _voice_after_video(self, conn: CtpConnection) -> None:
+        """Experiment ``video_first``: open the voice once the first video packet is here."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._video_seen.wait(), VIDEO_FIRST_WAIT)
+        with contextlib.suppress(ViperError, OSError):
+            await self._voice_on(conn, video=False)
 
     async def _open_inbound(self, conn: CtpConnection) -> None:
         """Ask for media on a ring: video only before an answer, video and sound after one."""
@@ -308,13 +409,14 @@ class VideoCall:
             return
         await self._voice_on(conn)
 
-    async def _voice_on(self, conn: CtpConnection, *, offered: bool = False) -> None:
+    async def _voice_on(self, conn: CtpConnection, *, offered: bool = False, video: bool = True) -> None:
         """Audio request, the panel's own audio request, voice status on, audio request again, video request.
 
         ``offered``: the audio request went out already and the panel
         answered it, as at the setup of a call of our own. It is not sent a
         second time before the voice status, so the order is the same as on
-        an answered ring.
+        an answered ring. ``video``: False leaves the video request out, for
+        an experiment that sends it at another time or not at all.
         """
         self.voice_asked_at = asyncio.get_running_loop().time()
         offer = _AUDIO_OFFER + struct.pack("<H", self.audio_handle) + b"\x00\x00"
@@ -330,13 +432,16 @@ class VideoCall:
         # Without the voice status the panel takes the audio request and sends no sound.
         address = (conn.event.origin if conn.event is not None else "") or self.target
         await conn.send(build_voice_status(address, True), FLAG_DATA)
+        self.voice_status_at = asyncio.get_running_loop().time()
         self.voice = True
         self._voice_conn = conn
         await conn.send(offer, FLAG_DATA)
-        await self._request_video()
+        if video:
+            await self._request_video()
         if not self._closed:
-            self._talker = asyncio.create_task(self._talk(), name="comelit_vip.call_talk")
-            if self.inbound is None:
+            if self.x["backchannel"] != "off":
+                self._talker = asyncio.create_task(self._talk(), name="comelit_vip.call_talk")
+            if self.inbound is None and self.x["nudges"]:
                 self._nudger = asyncio.create_task(self._nudge_audio(conn, offer, address), name="comelit_vip.call_nudge")
 
     async def _nudge_audio(self, conn: CtpConnection, offer: bytes, address: str) -> None:
@@ -371,7 +476,7 @@ class VideoCall:
     # ------------------------------------------------------------------ talk-back
     def talk(self, alaw: bytes) -> None:
         """Take G.711 A-law for the entrance's speaker. Dropped unless the call was answered."""
-        if not self.voice or self._closed:
+        if not self.voice or self._closed or self.x["mute"]:
             return
         self.talk_received += len(alaw)
         self._talk_buffer += alaw
@@ -381,7 +486,7 @@ class VideoCall:
 
     def say(self, alaw: bytes) -> None:
         """Queue G.711 A-law speech, a whole sentence at a time. It is said before anything from a microphone."""
-        if not self.voice or self._closed:
+        if not self.voice or self._closed or self.x["mute"]:
             return
         if not self._speech:
             self.speech_started_at = None  # a new utterance: timed from its first frame
@@ -399,6 +504,8 @@ class VideoCall:
         timestamp = secrets.randbits(32)
         ssrc = secrets.randbits(32)
         first = True
+        if self.x["backchannel"] == "after_first_audio":
+            await self._audio_seen.wait()  # experiment: does the panel wait for our sound before it sends its own?
         due = loop.time()
         while True:
             due += TALK_INTERVAL
@@ -415,6 +522,9 @@ class VideoCall:
             elif len(self._talk_buffer) >= TALK_FRAME:
                 payload = bytes(self._talk_buffer[:TALK_FRAME])
                 del self._talk_buffer[:TALK_FRAME]
+            elif self.x["fill"] == "noise" and self.talk_sent < NOISE_FRAMES:
+                start = self.talk_sent % 50 * TALK_FRAME
+                payload = TALK_NOISE[start : start + TALK_FRAME]
             else:
                 payload = TALK_SILENCE
             handle = self.tx_handle if self.tx_handle is not None else self.audio_handle
@@ -432,6 +542,8 @@ class VideoCall:
                 await self.session.send_media(handle, packet)
             except ViperError:
                 return
+            if first:
+                self.first_talk_at = loop.time()
             first = False
             sequence = (sequence + 1) & 0xFFFF
             timestamp = (timestamp + TALK_FRAME) & 0xFFFFFFFF
@@ -466,6 +578,9 @@ class VideoCall:
             self.audio_frames += 1
             if self.first_audio_at is None:
                 self.first_audio_at = self._last_media
+                self._audio_seen.set()
+            if len(self.audio_start) < AUDIO_START_FRAMES:
+                self.audio_start.append((self._last_media, packet.sequence, packet.timestamp, alaw_dbfs(packet.payload)))
             if not self.voice or packet.payload_type != AUDIO_PAYLOAD_TYPE:
                 return
             if self.on_audio is not None:
@@ -473,6 +588,17 @@ class VideoCall:
         else:
             if self.first_packet_at is None:
                 self.first_packet_at = self._last_media
+                self._video_seen.set()
+            rate = self._rate[self.first_audio_at is not None]
+            rate[0] += 1
+            rate[1] += len(payload)
+            rate[2] += packet.marker
+            rate[3] = rate[3] or self._last_media
+            rate[4] = self._last_media
+            if packet.timestamp != self._key_timestamp and starts_key_frame(packet.payload):
+                self._key_timestamp = packet.timestamp
+                if len(self.key_frames_at) < _MARKS:
+                    self.key_frames_at.append(self._last_media)
             if not self.gate.accept(packet, handle, self._last_media):
                 return
             self.frames += 1
@@ -513,11 +639,14 @@ class VideoCall:
             self._signal_end()
 
     async def _request_video(self) -> None:
-        if self.conn is None or self.video_handle is None:
+        if self.conn is None or self.video_handle is None or self._no_video:
             return
         self.video_requests += 1
+        now = asyncio.get_running_loop().time()
         if self.video_asked_at is None:
-            self.video_asked_at = asyncio.get_running_loop().time()
+            self.video_asked_at = now
+        if len(self.video_requests_at) < _MARKS:
+            self.video_requests_at.append(now)
         await self.conn.send(
             _VIDEO_OFFER + struct.pack("<H", self.video_handle) + _video_settings(self.resolution, self.bitrate, self.fps),
             FLAG_DATA,
@@ -540,6 +669,8 @@ class VideoCall:
             return
         if self._closed or self.conn is None or self.video_handle is None or now - self._key_asked < 1.0:
             return
+        if self.video_asked_at is None:
+            return  # the first video request is still to come, or the call has none: nothing to repeat
         self._key_asked = now
         task = asyncio.create_task(self._request_video(), name="comelit_vip.call_key")
         task.add_done_callback(lambda done: done.cancelled() or done.exception())
@@ -584,6 +715,56 @@ class VideoCall:
             "first_video_ms": ms(self.first_video_at),
             "voice_request_ms": ms(self.voice_asked_at),
             "first_audio_ms": ms(self.first_audio_at),
+            "panel_audio_request_ms": ms(self.panel_audio_at),
+            "voice_status_ms": ms(self.voice_status_at),
+            "first_backchannel_ms": ms(self.first_talk_at),
+        }
+
+    def debug_report(self, since: float) -> dict:
+        """Return how the sound started, the video rate before and with it, and what the video requests brought."""
+
+        def ms(at: float) -> int:
+            return round((at - since) * 1000)
+
+        def rate(figures: list) -> dict | None:
+            packets, size, pictures, first, last = figures
+            span = last - first
+            if packets < 2 or span <= 0:
+                return None
+            return {"seconds": round(span, 1), "fps": round(pictures / span, 1), "kbps": round(size * 8 / 1000 / span)}
+
+        start = self.audio_start
+        quiet = next((index for index, frame in enumerate(start) if frame[3] > QUIET_DBFS), len(start))
+        audio = None
+        if start:
+            audio = {
+                "rtp_first_sequence": start[0][1],
+                "rtp_first_timestamp": start[0][2],
+                "first_frame_dbfs": start[0][3],
+                # Frames at the start that are silence: the panel sent, and there was nothing to hear yet.
+                "leading_quiet_frames": quiet,
+                "leading_quiet_ms": quiet * 20,
+                "all_quiet": quiet == len(start),
+                # More sound than time: the panel had it waiting and sent it in one go.
+                "arrival_span_ms": ms(start[-1][0]) - ms(start[0][0]),
+                "rtp_span_ms": ((start[-1][2] - start[0][2]) & 0xFFFFFFFF) // 8,
+                "frames": [{"ms": ms(at), "seq": seq, "ts": ts, "dbfs": level} for at, seq, ts, level in start],
+            }
+        keys = self.key_frames_at
+        return {
+            "experiment": {key: value for key, value in self.x.items() if EXPERIMENT_DEFAULTS.get(key, value) != value},
+            "audio_start": audio,
+            "video_rate": {"before_sound": rate(self._rate[False]), "with_sound": rate(self._rate[True])},
+            "key_frames": {
+                "count": len(keys),
+                "at_ms": [ms(at) for at in keys[:20]],
+                "gaps_ms": [round((later - earlier) * 1000) for earlier, later in itertools.pairwise(keys[:21])],
+                # For each video request, how long until the next key frame.
+                "after_video_request_ms": [
+                    next((round((key - asked) * 1000) for key in keys if key >= asked), None)
+                    for asked in self.video_requests_at[:20]
+                ],
+            },
         }
 
     async def _refresh_video(self) -> None:
@@ -603,7 +784,7 @@ class VideoCall:
             await asyncio.sleep(_MEDIA_POLL)
             now = loop.time()
             if self._last_media is None:
-                if now - started > MEDIA_START_TIMEOUT:
+                if now - started > self.media_start_timeout:
                     break
             elif now - self._last_media > (VOICE_MEDIA_SILENCE if self.voice else MEDIA_SILENCE):
                 break
@@ -670,10 +851,12 @@ class VideoCall:
                 self.log.debug("video of the call to %s: %s", self.target, self.video_report())
             if self.on_close is not None:
                 self.on_close()
-        for task in (self._watcher, self._media_watcher, self._refresher, self._keyer, self._talker, self._nudger):
+        tasks = (self._watcher, self._media_watcher, self._refresher, self._keyer, self._talker, self._nudger, self._late)
+        for task in tasks:
             if task is not None:
                 await end_task(task)
         self._watcher = self._media_watcher = self._refresher = self._keyer = self._talker = self._nudger = None
+        self._late = None
         if self._voice_conn is not None:
             voice_conn, self._voice_conn = self._voice_conn, None
             if not voice_conn.ended.is_set() and not voice_conn.failed and not self.released:

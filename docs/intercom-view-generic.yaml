@@ -1,0 +1,431 @@
+# A dashboard for the intercom, in two views: "Türklingel" for every day, "Technik" for what is measured.
+# The entity ids are the integration's defaults (device name "Comelit Intercom", English); replace them with yours.
+#
+# Use it: Settings > Dashboards > Add dashboard > New dashboard from scratch, open it,
+# Edit > three dots > Raw configuration editor, and replace what is there with this file.
+#
+# Needs the custom card "WebRTC Camera" by AlexxIT (HACS: https://github.com/AlexxIT/WebRTC).
+# The microphone works only when Home Assistant is opened over https://.
+#
+# The announcement field needs two helpers of your own:
+#   input_text.gegensprechanlage_durchsage      a text helper, 255 characters
+#   script.gegensprechanlage_durchsage_senden   a script with this sequence:
+#       - action: comelit_vip.speak
+#         data:
+#           text: "{{ states('input_text.gegensprechanlage_durchsage') }}"
+#       - action: input_text.set_value
+#         target: {entity_id: input_text.gegensprechanlage_durchsage}
+#         data: {value: ""}
+#
+# The debug entities (debug capture, protocol trace, debug bundle, log level) are disabled on a
+# new installation; enable them on the device page before the view "Technik" can show them.
+views:
+  - title: Türklingel
+    path: intercom
+    icon: mdi:doorbell-video
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Eingang
+            icon: mdi:cctv
+          # 640x240 is one field of an interlaced picture: shown at 4:3, or everything looks squashed.
+          - type: custom:webrtc-camera
+            url: rtsp://127.0.0.1:8554/comelit
+            mode: webrtc
+            media: video,audio,microphone
+            muted: false
+            poster: /api/camera_proxy/camera.comelit_intercom_entrance
+            style: "video {aspect-ratio: 4 / 3; object-fit: fill;}"
+            grid_options:
+              columns: full
+          - type: markdown
+            grid_options:
+              columns: full
+            content: >-
+              **{{ states('sensor.comelit_intercom_call') }}**
+              {% set t = state_attr('sensor.comelit_intercom_call', 'last_ring_timing') or {} %}
+              {% if t.first_frame_ms is defined %} · Bild nach {{ (t.first_frame_ms / 1000) | round(1) }} s{% endif %}
+              {% if t.answer_to_audio_ms is defined %} · Ton nach {{ (t.answer_to_audio_ms / 1000) | round(1) }} s{% endif %}
+          # Needs the option "Live view without a ring" and Kit mode. It goes off by itself.
+          - type: tile
+            entity: switch.comelit_intercom_live_view
+            name: Kamera live
+            icon: mdi:video
+          - type: tile
+            entity: number.comelit_intercom_live_view_timeout
+            name: Dauer
+            features:
+              - type: numeric-input
+                style: slider
+          - type: tile
+            entity: sensor.comelit_intercom_live_view_ends
+            name: Endet
+          - type: tile
+            entity: sensor.comelit_intercom_live_view_possible_again
+            name: Wieder möglich
+      - type: grid
+        cards:
+          - type: heading
+            heading: Gespräch
+            icon: mdi:account-voice
+          - type: button
+            name: Annehmen
+            icon: mdi:phone
+            entity: button.comelit_intercom_answer
+            tap_action:
+              action: toggle
+            grid_options:
+              columns: 4
+          - type: button
+            name: Auflegen
+            icon: mdi:phone-hangup
+            entity: button.comelit_intercom_hang_up
+            tap_action:
+              action: toggle
+            grid_options:
+              columns: 4
+          - type: button
+            name: Tür öffnen
+            icon: mdi:door-open
+            entity: button.comelit_intercom_entrance_lock
+            tap_action:
+              action: toggle
+              confirmation:
+                text: Haustür öffnen?
+            grid_options:
+              columns: 4
+          - type: heading
+            heading: Schnellantworten
+            heading_style: subtitle
+          - type: button
+            name: Ich komme gleich.
+            icon: mdi:message-reply-text
+            tap_action:
+              action: perform-action
+              perform_action: comelit_vip.quick_reply
+              data:
+                reply: 1
+            grid_options:
+              columns: 4
+          - type: button
+            name: Paket vor die Tür
+            icon: mdi:package-variant
+            tap_action:
+              action: perform-action
+              perform_action: comelit_vip.quick_reply
+              data:
+                reply: 2
+            grid_options:
+              columns: 4
+          - type: button
+            name: Einen Moment bitte.
+            icon: mdi:timer-sand
+            tap_action:
+              action: perform-action
+              perform_action: comelit_vip.quick_reply
+              data:
+                reply: 3
+            grid_options:
+              columns: 4
+          - type: heading
+            heading: Eigene Durchsage
+            heading_style: subtitle
+          - type: entities
+            grid_options:
+              columns: full
+            entities:
+              - entity: input_text.gegensprechanlage_durchsage
+                name: Text
+              - type: button
+                name: Am Eingang sagen
+                icon: mdi:bullhorn
+                action_name: Senden
+                tap_action:
+                  action: perform-action
+                  perform_action: script.gegensprechanlage_durchsage_senden
+              - entity: number.comelit_intercom_speaking_volume
+                name: Sprechlautstärke
+      - type: grid
+        cards:
+          - type: heading
+            heading: Tür
+            icon: mdi:door
+          - type: entities
+            grid_options:
+              columns: full
+            entities:
+              # Shown, never operated from here.
+              - type: simple-entity
+                entity: lock.wohnzimmer_wohnungstur
+                name: Wohnungstür
+              - entity: number.comelit_intercom_hold_the_door_open
+                name: Offen halten
+              - entity: button.comelit_intercom_stop_holding_the_door
+                name: Offenhalten beenden
+              - entity: sensor.comelit_intercom_last_door_release
+                name: Zuletzt geöffnet
+                format: relative
+          - type: markdown
+            title: Letzte Türöffnungen
+            grid_options:
+              columns: full
+            content: >-
+              {% set releases = state_attr('sensor.comelit_intercom_last_door_release', 'releases') or [] %}
+              {% if not releases %}Noch keine.{% endif %}
+              {% for r in releases[:8] %}
+              - {{ (r.at | as_datetime | as_local).strftime('%d.%m. %H:%M:%S') }}
+              **{{ r.door }}** · {{ 'geöffnet' if r.result == 'ok' else r.result }}
+              · {{ r.by }}{% if r.pulses %} · {{ r.hold_s | round(0) }} s gehalten{% endif %}
+
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Transkript
+            icon: mdi:text-box-outline
+          # Needs the option "Live transcript of what the visitor says".
+          - type: markdown
+            grid_options:
+              columns: full
+            content: >-
+              {% set live = 'sensor.comelit_intercom_live_transcript' %}
+              {% set last = 'sensor.comelit_intercom_last_transcript' %}
+              {% set active = state_attr(live, 'active') %}
+              {% set src = live if active else last %}
+              {% set turns = state_attr(src, 'turns') or [] %}
+              {% if active %}**Gespräch läuft**{% elif turns %}**Letztes Gespräch**
+              {{ (state_attr(last, 'at') | as_datetime | as_local).strftime('%d.%m. %H:%M') if state_attr(last, 'at') else '' }}{% else %}Noch kein Transkript.{% endif %}
+
+              {% for turn in turns %}
+              `{{ (turn.t | as_datetime | as_local).strftime('%H:%M:%S') }}`
+              **{{ 'Besuch' if turn.who == 'visitor' else 'Wir' }}:** {{ turn.text }}
+
+              {% endfor %}
+              {% if active and state_attr(live, 'partial') %}*… {{ state_attr(live, 'partial') }}*{% endif %}
+  - title: Technik
+    path: intercom-technik
+    icon: mdi:wrench-clock
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Zeiten der letzten Live-Ansicht
+            icon: mdi:timer-outline
+          - type: tile
+            entity: sensor.comelit_intercom_last_live_view
+            name: Letzte Live-Ansicht
+          - type: markdown
+            grid_options:
+              columns: full
+            content: >-
+              {% set s = 'sensor.comelit_intercom_last_live_view' %}
+              {% if not state_attr(s, 'at') %}Noch keine Live-Ansicht seit dem Start.{% else %}
+              | Schritt | ms |
+
+              |---|---|
+
+              | Anlage antwortet | {{ state_attr(s, 'answer_ms') }} |
+
+              | Videoanfrage | {{ state_attr(s, 'video_request_ms') }} |
+
+              | Sprechtaste (voice status) | {{ state_attr(s, 'voice_status_ms') }} |
+
+              | Anlage fragt nach unserem Ton | {{ state_attr(s, 'panel_audio_request_ms') }} |
+
+              | Unser erster Ton-Rahmen | {{ state_attr(s, 'first_backchannel_ms') }} |
+
+              | Erstes Videopaket | {{ state_attr(s, 'first_video_packet_ms') }} |
+
+              | Erstes Schlüsselbild | {{ state_attr(s, 'first_video_ms') }} |
+
+              | **Erster Ton** | **{{ state_attr(s, 'first_audio_ms') }}** |
+
+
+              Dauer {{ state_attr(s, 'seconds') }} s · beendet durch: {{ state_attr(s, 'ended_by') }}
+              · gestartet von {{ state_attr(s, 'started_by') }}
+              · Variante {{ state_attr(s, 'variant') or 'keine' }} {{ state_attr(s, 'switches') or '' }}
+              · Ton nachgefragt {{ state_attr(s, 'audio_nudges') }}x
+              {% set a = state_attr(s, 'audio_start') %}{% if a %}
+
+              Tonbeginn: erster Rahmen {{ a.first_frame_dbfs }} dBFS, {{ a.leading_quiet_ms }} ms still am Anfang,
+              RTP-Sequenz {{ a.rtp_first_sequence }}, Zeitstempel {{ a.rtp_first_timestamp }}{% endif %}{% endif %}
+          - type: markdown
+            title: Letztes Klingeln
+            grid_options:
+              columns: full
+            content: >-
+              {% set t = state_attr('sensor.comelit_intercom_call', 'last_ring_timing') or {} %}
+              {% if not t %}Noch kein Klingeln.{% endif %}
+              {% for key, value in t.items() %}
+              - {{ key }}: {{ value }}
+
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Bild und Latenz
+            icon: mdi:video-high-definition
+          - type: markdown
+            grid_options:
+              columns: full
+            content: >-
+              {% set s = 'sensor.comelit_intercom_last_live_view' %}
+              {% set v = state_attr(s, 'video') or {} %}
+              {% set r = state_attr(s, 'video_rate') or {} %}
+              {% set k = state_attr(s, 'key_frames') or {} %}
+              **Bild:** {{ v.width }}x{{ v.height }}, {{ v.fps }} Bilder/s, {{ v.kbps }} kbit/s
+              (angefragt {{ (v.requested or {}).width }}x{{ (v.requested or {}).height }},
+              {{ (v.requested or {}).fps }} Bilder/s, Rate {{ (v.requested or {}).rate }})
+
+
+              **Vor dem Ton:** {{ (r.before_sound or {}).fps }} Bilder/s, {{ (r.before_sound or {}).kbps }} kbit/s
+              · **mit Ton:** {{ (r.with_sound or {}).fps }} Bilder/s, {{ (r.with_sound or {}).kbps }} kbit/s
+
+
+              **Schlüsselbilder:** {{ k.count }}, Abstände {{ k.gaps_ms }} ms,
+              nach einer Videoanfrage nach {{ k.after_video_request_ms }} ms
+
+
+              {% set l = state_attr(s, 'latency') or {} %}
+              **Latenz (Median / 95 %, ms):**
+              erstes Bild {{ (l.live_view_first_video or {}).p50 }} / {{ (l.live_view_first_video or {}).p95 }}
+              · erster Ton {{ (l.live_view_first_audio or {}).p50 }} / {{ (l.live_view_first_audio or {}).p95 }}
+              · Tür im Ruhezustand {{ ((l.door_release or {}).idle or {}).p50 }} / {{ ((l.door_release or {}).idle or {}).p95 }}
+              · Sprache {{ (l.speech_rendered or {}).p50 }} / {{ (l.speech_rendered or {}).p95 }}
+          - type: heading
+            heading: Bus-Wächter und Pause
+            icon: mdi:bus-alert
+          - type: tile
+            entity: binary_sensor.comelit_intercom_bus_guard
+            name: Bus-Wächter
+          - type: tile
+            entity: sensor.comelit_intercom_live_view_possible_again
+            name: Wieder möglich
+          - type: markdown
+            grid_options:
+              columns: full
+            content: >-
+              {% set g = 'binary_sensor.comelit_intercom_bus_guard' %}
+              Anrufe {{ state_attr(g, 'calls') }}, {{ state_attr(g, 'call_seconds') }} s insgesamt,
+              ausgelöst {{ state_attr(g, 'trips') }}x{% if state_attr(g, 'last_trip') %}, zuletzt: {{ state_attr(g, 'last_trip') }}{% endif %}
+
+
+              {% set p = state_attr('sensor.comelit_intercom_last_live_view', 'after_last_call') %}
+              {% if p %}Letzter Anruf versucht {{ p.since_our_release_ms }} ms nach unserem Auflegen,
+              {{ p.since_panel_closed_ms }} ms nachdem die Anlage geschlossen hat;
+              angenommen: {{ state_attr('sensor.comelit_intercom_last_live_view', 'accepted') }},
+              als belegt abgelehnt {{ state_attr('sensor.comelit_intercom_last_live_view', 'busy_retries') }}x.
+              Pause beruhte auf: {{ p.pause_rested_on }}{% else %}Noch keine zwei Anrufe hintereinander.{% endif %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Experimente
+            icon: mdi:flask-outline
+          - type: markdown
+            grid_options:
+              columns: full
+            content: >-
+              {% set s = 'sensor.comelit_intercom_last_live_view' %}
+              {% set e = state_attr(s, 'last_experiment') %}
+              {% if state_attr(s, 'experiment_running') %}**Läuft: {{ state_attr(s, 'experiment_running') }}**
+
+              {% endif %}{% if not e %}Noch kein Lauf seit dem Start. Ergebnisse liegen unter
+              /config/comelit_vip/experiments.{% else %}
+              **{{ e.run_id }}** · {{ e.calls_placed }} Anrufe · {{ 'abgebrochen: ' ~ e.stopped if e.stopped else 'vollständig' }}
+
+              `{{ e.file }}`
+
+
+              | Variante | n | Antwort | Bild | Ton | Ton nach Sprechtaste | Bilder/s |
+
+              |---|---|---|---|---|---|---|
+
+              {% for name, f in (e.summary.variants or {}).items() %}
+              | {{ name }} | {{ f.calls }} | {{ (f.answer_ms or {}).median }} | {{ (f.first_video_ms or {}).median }}
+              | {{ (f.first_audio_ms or {}).median }} | {{ (f.audio_after_voice_status_ms or {}).median }}
+              | {{ (f.video_fps or {}).median }} |
+
+              {% endfor %}{% endif %}
+          # One quiet call: only silence goes to the entrance, no door is touched.
+          - type: button
+            name: Leiser Testlauf
+            icon: mdi:play-circle-outline
+            tap_action:
+              action: perform-action
+              perform_action: comelit_vip.run_timing_experiment
+              data:
+                variants:
+                  - baseline
+                calls_per_variant: 1
+                seconds: 12
+              confirmation:
+                text: Einen stillen Testanruf zum Eingang starten?
+            grid_options:
+              columns: 6
+          - type: button
+            name: Lauf stoppen
+            icon: mdi:stop-circle-outline
+            tap_action:
+              action: perform-action
+              perform_action: comelit_vip.stop_timing_experiment
+            grid_options:
+              columns: 6
+          - type: heading
+            heading: Aufzeichnung und Fehlersuche
+            icon: mdi:record-rec
+          - type: entities
+            grid_options:
+              columns: full
+            entities:
+              - entity: switch.comelit_intercom_debug_capture
+                name: Debug-Aufzeichnung
+              - entity: sensor.comelit_intercom_debug_capture_size
+                name: Größe
+              - entity: switch.comelit_intercom_protocol_trace
+                name: Protokollspur
+              - entity: select.comelit_intercom_log_level
+                name: Protokollstufe
+              - entity: button.comelit_intercom_capture_debug_bundle
+                name: Debug-Paket erstellen
+      - type: grid
+        cards:
+          - type: heading
+            heading: Verbindung
+            icon: mdi:lan-connect
+          - type: entities
+            grid_options:
+              columns: full
+            entities:
+              - entity: binary_sensor.comelit_intercom_connection
+                name: Verbindung
+              - entity: sensor.comelit_intercom_last_connected
+                name: Zuletzt verbunden
+                format: relative
+              - entity: sensor.comelit_intercom_last_ring
+                name: Letztes Klingeln
+                format: relative
+              - entity: sensor.comelit_intercom_last_missed_call
+                name: Letzter verpasster Ruf
+                format: relative
+              - entity: button.comelit_intercom_reconnect
+                name: Neu verbinden
+          - type: heading
+            heading: Logbuch
+            icon: mdi:book-open-variant
+          - type: logbook
+            hours_to_show: 24
+            grid_options:
+              columns: full
+            target:
+              entity_id:
+                - event.comelit_intercom_doorbell
+                - sensor.comelit_intercom_call
+                - switch.comelit_intercom_live_view
+                - button.comelit_intercom_entrance_lock
+                - binary_sensor.comelit_intercom_bus_guard
+                - binary_sensor.comelit_intercom_connection

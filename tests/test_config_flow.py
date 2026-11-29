@@ -10,6 +10,7 @@ from homeassistant.const import CONF_HOST, CONF_PASSWORD
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
+from options_form import grouped, shown
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.comelit_vip import async_migrate_entry
@@ -283,15 +284,17 @@ async def test_options_coerce_ints(hass, happy_path):
 
     result = await hass.config_entries.options.async_configure(
         result["flow_id"],
-        {
-            CONF_RTSP_PORT: 8555.0,
-            CONF_EXPOSE_STREAM: True,
-            CONF_RTSP_HOST: "192.0.2.9",
-            CONF_SNAPSHOT_ON_RING: True,
-            CONF_RECORD_ON_RING: False,
-            CONF_RECORD_SECONDS: 30.0,
-            CONF_RECORD_PATH: "/media/comelit_vip",
-        },
+        grouped(
+            {
+                CONF_RTSP_PORT: 8555.0,
+                CONF_EXPOSE_STREAM: True,
+                CONF_RTSP_HOST: "192.0.2.9",
+                CONF_SNAPSHOT_ON_RING: True,
+                CONF_RECORD_ON_RING: False,
+                CONF_RECORD_SECONDS: 30.0,
+                CONF_RECORD_PATH: "/media/comelit_vip",
+            }
+        ),
     )
     await hass.async_block_till_done()
 
@@ -309,7 +312,7 @@ async def test_options_defaults_from_entry(hass, happy_path):
 
     result = await hass.config_entries.options.async_init(entry.entry_id)
 
-    assert result["data_schema"]({})[CONF_RTSP_PORT] == 9000
+    assert shown(result)[CONF_RTSP_PORT] == 9000
 
 
 def _entry(version: int = 2) -> MockConfigEntry:

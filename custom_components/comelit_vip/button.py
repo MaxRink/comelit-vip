@@ -292,6 +292,8 @@ class ComelitVipBundleButton(ComelitVipEntity, ButtonEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "debug_bundle"
+    # A debug tool: there, but not on the device page of a new installation until it is enabled.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
         """Initialize the entity."""

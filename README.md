@@ -17,7 +17,8 @@ guide to [two-way talk](docs/two-way-talk.md), the
 [architecture](docs/architecture.md) with state and sequence diagrams of every
 flow, the upgrade notes for [0.3.0](docs/upgrade-0.3.0.md) and
 [0.3.1](docs/upgrade-0.3.1.md), [0.3.2](docs/upgrade-0.3.2.md) and
-[0.3.3](docs/upgrade-0.3.3.md) and [0.3.5](docs/upgrade-0.3.5.md), the
+[0.3.3](docs/upgrade-0.3.3.md), [0.3.5](docs/upgrade-0.3.5.md) and
+[0.3.6](docs/upgrade-0.3.6.md), the
 [video settings](docs/video-settings.md) as measured on a 6741W, and the
 [live test plan](docs/live-test-plan.md). The additions were tested against a
 fake panel, not yet against a real one.
@@ -594,8 +595,8 @@ responder.
 - The transcripts of the last 50 calls are kept with the history, for the
   days set in **Days to keep transcripts**. `comelit_vip.delete_transcripts`
   and `comelit_vip.clear_history` delete them.
-- A card for the dashboard is at the end of
-  [`docs/intercom-view.yaml`](docs/intercom-view.yaml).
+- A card for the dashboard is in
+  [`docs/intercom-view-generic.yaml`](docs/intercom-view-generic.yaml).
 
 **How it is made fast.** The entrance's sound is decoded and doubled to 16 kHz
 in one step on the event loop. The voice detector of Home Assistant's Assist
@@ -910,9 +911,15 @@ Two blueprints and a dashboard view are shipped. They are yours to change.
   and a restart of Home Assistant loses nothing. Android shows three buttons.
 - [`responder.yaml`](blueprints/automation/comelit_vip/responder.yaml): see
   [Responder mode](#responder-mode-the-satellite-answers-for-you).
-- [`docs/intercom-view.yaml`](docs/intercom-view.yaml): a view with video,
-  sound and microphone through the WebRTC Camera card, big buttons for
-  Annehmen, Auflegen, Tür öffnen and the quick replies, and a status line.
+- [`docs/intercom-view-generic.yaml`](docs/intercom-view-generic.yaml): a
+  dashboard of two views. "Türklingel" has video, sound and microphone
+  through the WebRTC Camera card, the live view switch and its duration,
+  Annehmen, Auflegen, Tür öffnen, the quick replies, an announcement field,
+  the door and the transcript. "Technik" has what is measured: the times of
+  the last live view, the bus guard, the capture, the timing experiments.
+  [`docs/intercom-view.yaml`](docs/intercom-view.yaml) is the same with the
+  German entity ids of one installation.
+- Timing experiments: [`docs/experiment-plan-audio-start.md`](docs/experiment-plan-audio-start.md).
   The microphone needs Home Assistant opened over `https://`.
 
 Import a blueprint under **Settings > Automations > Blueprints > Import

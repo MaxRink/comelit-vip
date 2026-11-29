@@ -1,6 +1,6 @@
 [project]
 name = "comelit-vip"
-version = "0.3.5"
+version = "0.3.6"
 description = "Home Assistant integration for Comelit ViP video door entry (door, ring, live view)"
 requires-python = ">=3.14.2"
 
@@ -49,5 +49,6 @@ ignore = [
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = ["new_install: the entities come enabled or disabled as on a new installation"]
 # `uv run pytest` does not put the working directory on sys.path.
 pythonpath = ["."]
