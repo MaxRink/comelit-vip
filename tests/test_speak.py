@@ -1,4 +1,4 @@
-"""Saying something at the entrance: text through TTS, a sound, or a quick reply. Only inside a ring's call."""
+"""Speaking and listening at the entrance through the Assist satellite. Only inside a ring's call."""
 
 from __future__ import annotations
 
@@ -6,13 +6,15 @@ import asyncio
 
 import pytest
 from fake_panel import FakePanel, until
+from homeassistant.components.assist_pipeline import PipelineEvent, PipelineEventType
+from homeassistant.components.assist_satellite import AssistSatelliteAnnouncement
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
+from custom_components.comelit_vip.assist_satellite import alaw_to_pcm16k
 from custom_components.comelit_vip.const import (
-    CONF_PREVIEW_ON_RING,
     CONF_QUICK_REPLIES,
     CONF_RTSP_PORT,
     CONF_SPEAK_AUTO_ANSWER,
@@ -27,6 +29,7 @@ from custom_components.comelit_vip.viper.session import ViperError
 
 UNIQUE_ID = "aa:bb:cc:dd:ee:ff"
 SPEECH = bytes(range(1, 161)) * 10  # 200 ms
+REPLY = bytes(range(60, 220)) * 5
 
 
 @pytest.fixture
@@ -36,6 +39,7 @@ async def panel(socket_enabled, monkeypatch):
     monkeypatch.setattr("custom_components.comelit_vip.hub.RING_VIEW_GRACE", 0.05)
     monkeypatch.setattr("custom_components.comelit_vip.hub.ANSWER_VIEW_GRACE", 0.05)
     monkeypatch.setattr("custom_components.comelit_vip.viper.session.ANSWER_CONFIRM_TIMEOUT", 0.3)
+    monkeypatch.setattr("custom_components.comelit_vip.assist_satellite.AUDIO_TIMEOUT", 0.3)
     panel = FakePanel()
     await panel.start()
     try:
@@ -55,14 +59,26 @@ async def _setup(hass, panel, **options):
     entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(entry.entry_id)
     await hass.async_block_till_done()
-    rendered: list[tuple] = []
+    hub = entry.runtime_data
+    entry.rendered = rendered = []
+    entry.converted = converted = []
 
-    async def _render(text, media, engine, language):
-        rendered.append((text, media, engine, language))
-        return SPEECH
+    async def _to_alaw(source=None, data=None):
+        converted.append((source, data))
+        return REPLY if data == b"reply" else SPEECH
 
-    entry.runtime_data._render_speech = _render
-    entry.rendered = rendered
+    async def _resolve(message, media_id, preannounce_media_id=None):
+        rendered.append((message, media_id))
+        return AssistSatelliteAnnouncement(
+            message=message,
+            media_id=media_id or "http://ha.local/tts/x.mp3",
+            original_media_id=media_id or "media-source://tts/x",
+            tts_token=None,
+            media_id_source="tts",
+        )
+
+    hub.to_alaw = _to_alaw
+    hub.satellite._resolve_announcement_media_id = _resolve
     return entry
 
 
@@ -83,48 +99,60 @@ async def _ringing(hub, panel, **ring):
     await until(lambda: hub.session.inbound_call() is not None)
 
 
-async def test_speak_during_a_ring_answers_and_says_it(hass, entry, panel):
+def _satellite(hass) -> str:
+    return er.async_get(hass).async_get_entity_id("assist_satellite", DOMAIN, f"{UNIQUE_ID}_satellite")
+
+
+# ------------------------------------------------------------------ speaking
+def test_alaw_is_decoded_and_doubled_to_16_khz():
+    pcm = alaw_to_pcm16k(bytes([0xD5, 0x55, 0xAA]))
+
+    samples = [int.from_bytes(pcm[i : i + 2], "little", signed=True) for i in range(0, len(pcm), 2)]
+    assert samples == [8, 8, -8, -8, 32256, 32256]
+
+
+async def test_announce_action_of_home_assistant_speaks_at_the_entrance(hass, entry, panel):
+    """The standard action. Nothing of ours in between but the conversion to what the panel takes."""
     hub = entry.runtime_data
     await _ringing(hub, panel)
 
-    result = await hass.services.async_call(
-        DOMAIN, "speak", {"text": "Ich komme gleich."}, blocking=True, return_response=True
+    await hass.services.async_call(
+        "assist_satellite", "announce", {"entity_id": _satellite(hass), "message": "Ich komme gleich."}, blocking=True
     )
     await until(lambda: _spoken(panel) == SPEECH)
 
-    assert panel.answered
-    assert result["answered"] is True and result["complete"] is True
-    assert result["seconds"] == 0.2
-    assert entry.rendered == [("Ich komme gleich.", None, None, None)]
+    assert panel.answered  # the option lets speaking answer
+    assert entry.rendered == [("Ich komme gleich.", None)]
+    assert entry.converted == [("http://ha.local/tts/x.mp3", None)]
     assert panel.calls == 0  # never a call of our own
     assert panel.voice_refused == 0 and panel.empty_data_frames == 0
+
+
+async def test_speak_action_is_a_wrapper(hass, entry, panel):
+    hub = entry.runtime_data
+    await _ringing(hub, panel)
+
+    result = await hass.services.async_call(DOMAIN, "speak", {"text": "Moment."}, blocking=True, return_response=True)
+    await hass.services.async_call(DOMAIN, "speak", {"media": "media-source://media_source/local/a.mp3"}, blocking=True)
+
+    assert result["answered"] is True and result["complete"] is True and result["seconds"] == 0.2
+    assert entry.rendered == [("Moment.", None), ("", "media-source://media_source/local/a.mp3")]
+    assert _spoken(panel) == SPEECH * 2
 
 
 async def test_speech_is_whole_sentences_not_cut_to_the_microphone_buffer(hass, entry, panel):
     hub = entry.runtime_data
     long = bytes(range(1, 161)) * 100  # two seconds; the microphone buffer holds 0.8
 
-    async def _render(text, media, engine, language):
+    async def _to_alaw(source=None, data=None):
         return long
 
-    hub._render_speech = _render
+    hub.to_alaw = _to_alaw
     await _ringing(hub, panel)
 
     await hub.async_speak("lang")
 
     assert _spoken(panel) == long
-
-
-async def test_speak_in_an_answered_call_does_not_answer_again(hass, entry, panel):
-    hub = entry.runtime_data
-    await _ringing(hub, panel)
-    await hub.async_answer()
-
-    result = await hub.async_speak("Einen Moment bitte.")
-
-    assert result["answered"] is False
-    assert _spoken(panel) == SPEECH
-    assert panel.hangups == 0
 
 
 async def test_speak_after_a_door_press_opens_the_sound_of_the_preview(hass, entry, panel, monkeypatch):
@@ -134,16 +162,21 @@ async def test_speak_after_a_door_press_opens_the_sound_of_the_preview(hass, ent
     await _ringing(hub, panel)
     await hub.async_open(hub.config.doors[0])
 
-    await hub.async_speak("Bitte eintreten.")
+    result = await hub.async_speak("Bitte eintreten.")
 
+    assert result["answered"] is False
     assert _spoken(panel) == SPEECH
 
 
 async def test_without_a_ring_nothing_is_said_and_nothing_is_called(hass, entry, panel):
     with pytest.raises(HomeAssistantError, match="nobody is ringing"):
         await hass.services.async_call(DOMAIN, "speak", {"text": "Hallo"}, blocking=True)
+    with pytest.raises(HomeAssistantError, match="nobody is ringing"):
+        await hass.services.async_call(
+            "assist_satellite", "announce", {"entity_id": _satellite(hass), "message": "Hallo"}, blocking=True
+        )
 
-    assert entry.rendered == []
+    assert entry.converted == []
     assert panel.calls == 0
 
 
@@ -176,10 +209,10 @@ async def test_speak_refuses_an_unanswered_ring_when_the_option_says_so(hass, pa
 async def test_call_ending_cuts_the_speech_short(hass, entry, panel):
     hub = entry.runtime_data
 
-    async def _render(text, media, engine, language):
+    async def _to_alaw(source=None, data=None):
         return bytes(160) * 250  # five seconds
 
-    hub._render_speech = _render
+    hub.to_alaw = _to_alaw
     await _ringing(hub, panel)
     connection = panel.ring_connection
 
@@ -191,6 +224,35 @@ async def test_call_ending_cuts_the_speech_short(hass, entry, panel):
     assert result["complete"] is False
 
 
+async def test_sound_goes_through_ffmpeg_to_alaw_with_the_volume(hass, panel):
+    entry = await _setup(hass, panel, **{CONF_TALK_GAIN: 150})
+    try:
+        hub = entry.runtime_data
+        del hub.to_alaw  # the real one
+        ran = []
+
+        async def _ffmpeg(args, *, timeout, capture, stdin=None):
+            ran.append((list(args), stdin))
+            return (0, b"alaw", b"") if len(ran) < 3 else (1, b"", b"Invalid data found")
+
+        hub._run_ffmpeg = _ffmpeg
+
+        assert await hub.to_alaw(data=b"wav bytes") == b"alaw"
+        assert await hub.to_alaw(source="http://ha.local/a.mp3") == b"alaw"
+
+        (args, stdin), (url_args, url_stdin) = ran
+        assert stdin == b"wav bytes" and args[args.index("-i") + 1] == "pipe:0"
+        assert args[args.index("-af") + 1] == "volume=1.50"
+        assert args[-7:] == ["-ar", "8000", "-ac", "1", "-f", "alaw", "pipe:1"]
+        assert url_args[url_args.index("-i") + 1] == "http://ha.local/a.mp3" and url_stdin is None
+        with pytest.raises(ViperError, match="Invalid data"):
+            await hub.to_alaw(data=b"x")
+    finally:
+        await hass.config_entries.async_unload(entry.entry_id)
+        await hass.async_block_till_done()
+
+
+# ------------------------------------------------------------- quick replies
 async def test_quick_reply_by_number_text_and_button(hass, entry, panel):
     hub = entry.runtime_data
     await _ringing(hub, panel)
@@ -249,50 +311,153 @@ async def test_answer_and_hangup_actions(hass, entry, panel):
     await until(lambda: panel.hangups == 1)
 
 
-async def test_text_goes_through_tts_and_ffmpeg_to_alaw(hass, panel, monkeypatch):
-    entry = await _setup(hass, panel, **{CONF_TALK_GAIN: 150, CONF_PREVIEW_ON_RING: False})
+# ---------------------------------------------------------------- listening
+class _Stream:
+    async def async_stream_result(self):
+        yield b"re"
+        yield b"ply"
+
+
+def _fake_pipeline(monkeypatch, script: list[tuple[str | None, str | None]], runs: list[dict]):
+    """Stand in for the Assist pipeline: hear ``script[n][0]`` on run n and answer ``script[n][1]``."""
+
+    async def _run(hass, *, event_callback, stt_stream, end_stage, conversation_extra_system_prompt=None, **kwargs):
+        heard, reply = script[len(runs)] if len(runs) < len(script) else (None, None)
+        run = {"audio": b"", "prompt": conversation_extra_system_prompt, "end_stage": str(end_stage)}
+        runs.append(run)
+        event_callback(PipelineEvent(PipelineEventType.STT_START))
+        if heard is None:
+            async for chunk in stt_stream:  # nobody speaks: listen until the sound stops
+                run["audio"] += chunk
+            event_callback(PipelineEvent(PipelineEventType.ERROR, {"code": "stt-no-text-recognized", "message": ""}))
+        else:
+            async for chunk in stt_stream:
+                run["audio"] += chunk
+                if len(run["audio"]) >= 640 * 3:
+                    break
+            event_callback(PipelineEvent(PipelineEventType.STT_END, {"stt_output": {"text": heard}}))
+            if reply is not None and str(end_stage) != "stt":
+                event_callback(
+                    PipelineEvent(
+                        PipelineEventType.INTENT_END,
+                        {"intent_output": {"response": {"speech": {"plain": {"speech": reply}}}}},
+                    )
+                )
+                event_callback(PipelineEvent(PipelineEventType.TTS_END, {"tts_output": {"token": "tok"}}))
+        event_callback(PipelineEvent(PipelineEventType.RUN_END))
+
+    monkeypatch.setattr("homeassistant.components.assist_satellite.entity.async_pipeline_from_audio_stream", _run)
+    monkeypatch.setattr("homeassistant.components.tts.async_get_stream", lambda hass, token: _Stream() if token else None)
+
+
+async def _feed(panel, stop: asyncio.Event) -> None:
+    """The visitor talks: a frame of sound every few ms."""
+    number = 0
+    while not stop.is_set():
+        if panel.voice_on and panel.audio_handle is not None:
+            number += 1
+            await panel.push_audio(b"\xd5" * 160, sequence=number, timestamp=number * 160)
+        await asyncio.sleep(0.01)
+
+
+def _opening(message: str = "Guten Tag.") -> AssistSatelliteAnnouncement:
+    return AssistSatelliteAnnouncement(
+        message=message, media_id="http://ha.local/o.mp3", original_media_id="x", tts_token=None, media_id_source="tts"
+    )
+
+
+async def test_conversation_hears_the_visitor_and_says_the_pipelines_reply(hass, entry, panel, monkeypatch):
+    hub = entry.runtime_data
+    runs: list[dict] = []
+    _fake_pipeline(monkeypatch, [("Ein Paket für Sie.", "Bitte vor die Tür legen."), (None, None)], runs)
+    await _ringing(hub, panel)
+    stop = asyncio.Event()
+    feeder = asyncio.create_task(_feed(panel, stop))
+
     try:
-        hub = entry.runtime_data
-        del hub._render_speech  # the real one
-        asked, ran = [], []
-
-        def _id(hass, message, engine=None, language=None, options=None, cache=None):
-            asked.append((message, engine, language))
-            return "media-source://tts/x"
-
-        async def _audio(hass, media_id):
-            return "mp3", b"mp3 bytes"
-
-        async def _ffmpeg(args, *, timeout, capture, stdin=None):
-            ran.append((list(args), stdin))
-            return 0, b"alaw", b""
-
-        monkeypatch.setattr("homeassistant.components.tts.generate_media_source_id", _id)
-        monkeypatch.setattr("homeassistant.components.tts.async_get_media_source_audio", _audio)
-        hub._run_ffmpeg = _ffmpeg
-
-        assert await hub._render_speech("Hallo", None, "tts.piper", None) == b"alaw"
-
-        assert asked == [("Hallo", "tts.piper", "de")]
-        args, stdin = ran[0]
-        assert stdin == b"mp3 bytes" and args[args.index("-i") + 1] == "pipe:0"
-        assert args[args.index("-af") + 1] == "volume=1.50"
-        assert args[-7:] == ["-ar", "8000", "-ac", "1", "-f", "alaw", "pipe:1"]
-
-        with pytest.raises(ViperError, match="nothing to say"):
-            await hub._render_speech(None, None, None, None)
-        with pytest.raises(ViperError, match="not in a media folder"):
-            await hub._render_speech(None, "/etc/passwd", None, None)
-
-        async def _broken(args, *, timeout, capture, stdin=None):
-            return 1, b"", b"Invalid data found"
-
-        hub._run_ffmpeg = _broken
-        with pytest.raises(ViperError, match="Invalid data"):
-            await hub._render_speech("Hallo", None, None, None)
+        conversation = asyncio.create_task(hub.satellite.async_start_conversation(_opening()))
+        await until(lambda: len(runs) == 2, passes=1200)
+        assert hub.conversation_active
+        stop.set()  # the visitor leaves; the second turn hears nothing
+        await asyncio.wait_for(conversation, 5)
     finally:
-        await hass.config_entries.async_unload(entry.entry_id)
-        await hass.async_block_till_done()
+        stop.set()
+        await feeder
+
+    # The opening line, then the reply the pipeline's text-to-speech made.
+    assert _spoken(panel) == SPEECH + REPLY
+    assert ("", b"reply") in [(source or "", data) for source, data in entry.converted]
+    # What reached speech-to-text: 16 kHz, 16 bit, the decoded sound of the entrance.
+    assert len(runs[0]["audio"]) >= 640 * 3 and len(runs[0]["audio"]) % 640 == 0
+    assert set(runs[0]["audio"]) == {8, 0}
+    assert [(turn["who"], turn["text"]) for turn in hub.satellite.turns] == [
+        ("agent", "Guten Tag."),
+        ("visitor", "Ein Paket für Sie."),
+        ("agent", "Bitte vor die Tür legen."),
+    ]
+    assert not hub.conversation_active
+    assert panel.calls == 0
+
+
+async def test_conversation_stops_at_its_time_limit(hass, entry, panel, monkeypatch):
+    hub = entry.runtime_data
+    hub.conversation_max_seconds = 0.6
+    runs: list[dict] = []
+    _fake_pipeline(monkeypatch, [(None, None)], runs)
+    monkeypatch.setattr("custom_components.comelit_vip.assist_satellite.AUDIO_TIMEOUT", 30)
+    await _ringing(hub, panel)
+    stop = asyncio.Event()
+    feeder = asyncio.create_task(_feed(panel, stop))  # the visitor never stops talking
+
+    try:
+        await asyncio.wait_for(hub.satellite.async_start_conversation(_opening()), 5)
+    finally:
+        stop.set()
+        await feeder
+
+    assert hub.satellite.turns[-1]["who"] == "system"
+    assert not hub.conversation_active
+
+
+async def test_conversation_ends_with_the_call(hass, entry, panel, monkeypatch):
+    """A resident takes the call at the wall monitor: the panel releases ours, and the conversation is over."""
+    hub = entry.runtime_data
+    runs: list[dict] = []
+    _fake_pipeline(monkeypatch, [(None, None)], runs)
+    monkeypatch.setattr("custom_components.comelit_vip.assist_satellite.AUDIO_TIMEOUT", 30)
+    await _ringing(hub, panel)
+    connection = panel.ring_connection
+    stop = asyncio.Event()
+    feeder = asyncio.create_task(_feed(panel, stop))
+
+    try:
+        conversation = asyncio.create_task(hub.satellite.async_start_conversation(_opening()))
+        await until(lambda: len(runs) == 1, passes=1200)
+        await panel.release(connection, 10)
+        await asyncio.wait_for(conversation, 5)
+    finally:
+        stop.set()
+        await feeder
+
+    assert len(runs) == 1
+    assert not hub.conversation_active
+
+
+async def test_conversation_outside_a_ring_is_refused(hass, entry, panel):
+    with pytest.raises(HomeAssistantError, match="nobody is ringing"):
+        await entry.runtime_data.satellite.async_start_conversation(_opening())
+
+    assert panel.calls == 0
+
+
+async def test_satellite_has_a_pipeline_select(hass, entry):
+    registry = er.async_get(hass)
+    select = registry.async_get_entity_id("select", DOMAIN, f"{UNIQUE_ID}-pipeline")
+
+    assert select is not None
+    assert entry.runtime_data.satellite.pipeline_entity_id == select
+    assert hass.states.get(select).state == "preferred"
+    assert hass.states.get(_satellite(hass)).state == "idle"
 
 
 async def _no_discovery(host: str, **kwargs) -> None:

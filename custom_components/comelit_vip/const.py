@@ -31,17 +31,18 @@ MAX_PREVIEW_CLIP_SECONDS: Final = 30
 RING_FILES_KEPT: Final = 40  # stills and clips of rings; older ones are deleted
 EVENT_RING_PREVIEW: Final = "ring_preview"
 
-# Saying something at the entrance: text through Home Assistant's TTS, or a sound file.
+# Saying something at the entrance, through the intercom's Assist satellite.
 CONF_QUICK_REPLIES: Final = "quick_replies"
-CONF_TTS_ENGINE: Final = "tts_engine"
-CONF_TTS_LANGUAGE: Final = "tts_language"
 CONF_SPEAK_AUTO_ANSWER: Final = "speak_auto_answer"
 CONF_TALK_GAIN: Final = "talk_gain"
 DEFAULT_QUICK_REPLIES: Final = ("Ich komme gleich.", "Bitte legen Sie das Paket vor die Tür.", "Einen Moment bitte.")
-DEFAULT_TTS_LANGUAGE: Final = "de"
 DEFAULT_TALK_GAIN: Final = 100  # percent
 MAX_QUICK_REPLIES: Final = 8
 SPEAK_MAX_SECONDS: Final = 30
+# How long the satellite may converse with a visitor in one call.
+CONF_CONVERSATION_SECONDS: Final = "conversation_seconds"
+DEFAULT_CONVERSATION_SECONDS: Final = 60
+MAX_CONVERSATION_SECONDS: Final = 85  # the panel ends a call about 90 s after the sound opened
 SERVICE_ANSWER: Final = "answer"
 SERVICE_HANGUP: Final = "hangup"
 SERVICE_SPEAK: Final = "speak"

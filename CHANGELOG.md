@@ -6,10 +6,14 @@ This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
 ### Added
 
-- Speaking at the entrance. Actions `comelit_vip.speak` (a text through
-  text-to-speech, or a sound) and `comelit_vip.quick_reply`, and a button per
-  quick reply. Only inside a ring's call; never places a call. Options for
-  the replies, the engine, the language, whether speaking answers the ring,
+- The entrance panel is an Assist satellite. `assist_satellite.announce`,
+  `start_conversation` and `ask_question` work inside the call of a ring. The
+  pipeline select decides speech-to-text, agent and voice. The visitor's
+  sound is decoded to 16 kHz PCM for the pipeline; replies go to the panel as
+  talk-back. New option for the longest conversation.
+- Quick replies from the options, each as a button and through
+  `comelit_vip.quick_reply`. `comelit_vip.speak` wraps the satellite's
+  announcement. Options for the replies, whether speaking answers the ring,
   and the volume. Bus event `spoken`.
 - Actions `comelit_vip.answer` and `comelit_vip.hangup`.
 

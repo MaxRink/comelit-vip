@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .const import (
     CONF_CALL_BUDGET,
+    CONF_CONVERSATION_SECONDS,
     CONF_EXPOSE_STREAM,
     CONF_KEEPALIVE_INTERVAL,
     CONF_LIVE_VIEW,
@@ -36,10 +37,9 @@ from .const import (
     CONF_SPEAK_AUTO_ANSWER,
     CONF_TALK_GAIN,
     CONF_TOKEN,
-    CONF_TTS_ENGINE,
-    CONF_TTS_LANGUAGE,
     CONF_WEB_PORT,
     DEFAULT_CALL_BUDGET,
+    DEFAULT_CONVERSATION_SECONDS,
     DEFAULT_LIVE_VIEW_SECONDS,
     DEFAULT_PORT,
     DEFAULT_PREVIEW_CLIP_SECONDS,
@@ -47,7 +47,6 @@ from .const import (
     DEFAULT_RECORD_SECONDS,
     DEFAULT_RTSP_PORT,
     DEFAULT_TALK_GAIN,
-    DEFAULT_TTS_LANGUAGE,
     DEFAULT_WEB_PORT,
     DOMAIN,
     GRAB_MAX_SECONDS,
@@ -65,10 +64,12 @@ from .hub import ComelitVipHub, default_record_path
 from .viper.session import ViperAuthError, ViperError
 
 PLATFORMS: list[Platform] = [
+    Platform.ASSIST_SATELLITE,
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
     Platform.CAMERA,
     Platform.EVENT,
+    Platform.SELECT,
     Platform.SENSOR,
 ]
 
@@ -192,8 +193,7 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     hub.reconnect_option = float(reconnect) if reconnect else None
     hub.probe_interval = float(entry.options.get(CONF_PROBE_INTERVAL, PROBE_INTERVAL))
     hub.quick_replies = quick_replies(entry)
-    hub.tts_engine = entry.options.get(CONF_TTS_ENGINE) or None
-    hub.tts_language = entry.options.get(CONF_TTS_LANGUAGE, DEFAULT_TTS_LANGUAGE) or None
+    hub.conversation_max_seconds = float(entry.options.get(CONF_CONVERSATION_SECONDS, DEFAULT_CONVERSATION_SECONDS))
     hub.speak_auto_answer = entry.options.get(CONF_SPEAK_AUTO_ANSWER, True)
     hub.talk_gain = int(entry.options.get(CONF_TALK_GAIN, DEFAULT_TALK_GAIN))
     hub.preview_on_ring = entry.options.get(CONF_PREVIEW_ON_RING, True)
@@ -263,13 +263,7 @@ def _register_services(hass: HomeAssistant) -> None:
         await hub.async_hang_up()
 
     async def _speak(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
-        return await hub.async_speak(
-            call.data.get("text"),
-            media=call.data.get("media"),
-            engine=call.data.get("tts_engine"),
-            language=call.data.get("language"),
-            by=by,
-        )
+        return await hub.async_speak(call.data.get("text"), media=call.data.get("media"), by=by)
 
     async def _quick_reply(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
         return await hub.async_quick_reply(call.data["reply"], by=by)
@@ -282,8 +276,6 @@ def _register_services(hass: HomeAssistant) -> None:
             {
                 vol.Exclusive("text", "what"): cv.string,
                 vol.Exclusive("media", "what"): cv.string,
-                vol.Optional("tts_engine"): cv.entity_id,
-                vol.Optional("language"): cv.string,
             }
         ),
         _speak,

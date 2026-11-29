@@ -16,8 +16,14 @@ dev = [
     "av",
     "numpy",
     "ha-ffmpeg",
-    # A requirement of the tts component, which the speak action uses.
+    # Requirements of the tts, conversation, assist_pipeline and
+    # assist_satellite components, which the Assist satellite builds on.
     "mutagen",
+    "hassil",
+    "home-assistant-intents",
+    "gazetteer-matcher",
+    "pymicro-vad",
+    "pyspeex-noise",
 ]
 
 [tool.ruff]

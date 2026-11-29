@@ -63,10 +63,9 @@
           "preview_on_ring": "Anteprima alla chiamata",
           "preview_clip_seconds": "Video di anteprima in secondi (0: nessun video)",
           "quick_replies": "Risposte rapide, una per riga",
-          "tts_engine": "Motore di sintesi vocale",
-          "tts_language": "Lingua del testo parlato",
           "speak_auto_answer": "Dire qualcosa risponde alla chiamata",
-          "talk_gain": "Volume di testi parlati e suoni"
+          "talk_gain": "Volume di testi parlati e suoni",
+          "conversation_seconds": "Durata massima della conversazione del satellite in secondi"
         },
         "data_description": {
           "expose_stream": "Spento: solo Home Assistant può aprire lo stream. Acceso: qualsiasi dispositivo in rete può farlo, e ogni stream aperto tiene una chiamata sul citofono, durante la quale il monitor a parete non si può usare.",
@@ -80,10 +79,9 @@
           "preview_on_ring": "A una chiamata da un ingresso Home Assistant si unisce alla chiamata senza rispondere e conserva la prima immagine come istantanea della telecamera e come file. Il monitor a parete e i telefoni continuano a squillare. La chiamata occupa comunque il bus.",
           "preview_clip_seconds": "Un breve video del visitatore, salvato accanto all'immagine come MP4 riproducibile nelle notifiche del telefono.",
           "quick_replies": "Ogni riga diventa un pulsante e può essere detta all'ingresso durante una chiamata. Al massimo otto.",
-          "tts_engine": "Vuoto: il motore predefinito di Home Assistant.",
-          "tts_language": "Per esempio de. Vuoto: quella predefinita del motore.",
           "speak_auto_answer": "Acceso: una risposta rapida o l'azione Parla durante una chiamata senza risposta prima risponde, poi parla. Gli altri posti smettono di squillare. Spento: vengono rifiutate finché non si è risposto.",
-          "talk_gain": "100 lascia il suono com'è. Non cambia il microfono di una conversazione dal vivo."
+          "talk_gain": "100 lascia il suono com'è. Non cambia il microfono di una conversazione dal vivo.",
+          "conversation_seconds": "Una conversazione tra il satellite Assist e un visitatore termina dopo questo tempo."
         }
       }
     }
@@ -182,6 +180,11 @@
       "last_missed": {
         "name": "Ultima chiamata persa"
       }
+    },
+    "assist_satellite": {
+      "satellite": {
+        "name": "Posto esterno"
+      }
     }
   },
   "selector": {
@@ -255,7 +258,7 @@
     },
     "speak": {
       "name": "Parla",
-      "description": "Dice un testo, con la sintesi vocale, o riproduce un suono all'ingresso, durante una chiamata. Non avvia mai una chiamata.",
+      "description": "Dice un testo o riproduce un suono all'ingresso, durante una chiamata, tramite il satellite Assist del citofono. La voce è quella della sua pipeline. Non avvia mai una chiamata.",
       "fields": {
         "device_id": {
           "name": "Citofono",
@@ -272,14 +275,6 @@
         "media": {
           "name": "Suono",
           "description": "Al posto del testo: un id di sorgente multimediale o il percorso di un file audio in una cartella multimediale."
-        },
-        "tts_engine": {
-          "name": "Motore di sintesi vocale",
-          "description": "Al posto di quello delle opzioni."
-        },
-        "language": {
-          "name": "Lingua",
-          "description": "Al posto di quella delle opzioni."
         }
       }
     },

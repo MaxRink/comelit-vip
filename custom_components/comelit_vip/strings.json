@@ -63,10 +63,9 @@
           "preview_on_ring": "Preview on ring",
           "preview_clip_seconds": "Preview clip in seconds (0: no clip)",
           "quick_replies": "Quick replies, one per line",
-          "tts_engine": "Text-to-speech engine",
-          "tts_language": "Language of the spoken text",
           "speak_auto_answer": "Saying something answers the ring",
-          "talk_gain": "Volume of spoken text and sounds"
+          "talk_gain": "Volume of spoken text and sounds",
+          "conversation_seconds": "Longest conversation of the satellite in seconds"
         },
         "data_description": {
           "expose_stream": "Off, only Home Assistant can open the stream. On, any device on the network can, and each open stream holds a call on the panel, during which the wall monitor cannot be used.",
@@ -80,10 +79,9 @@
           "preview_on_ring": "On a ring from an entrance, Home Assistant joins the ring's call without answering and keeps the first picture as the camera's still and as a file. The wall monitor and the phones keep ringing. The ring holds the bus anyway.",
           "preview_clip_seconds": "A short clip of the visitor, saved next to the picture as an MP4 that phone notifications can play.",
           "quick_replies": "Each line becomes a button and can be said at the entrance during a ring. At most eight.",
-          "tts_engine": "Empty: Home Assistant's default engine.",
-          "tts_language": "For example de. Empty: the engine's default.",
           "speak_auto_answer": "On: a quick reply or the speak action during an unanswered ring answers it first, then speaks. The other stations stop ringing. Off: they are refused until the ring was answered.",
-          "talk_gain": "100 leaves the sound as it is. It does not change the microphone of a live conversation."
+          "talk_gain": "100 leaves the sound as it is. It does not change the microphone of a live conversation.",
+          "conversation_seconds": "A conversation between the Assist satellite and a visitor ends after this time."
         }
       }
     }
@@ -182,6 +180,11 @@
       "last_missed": {
         "name": "Last missed call"
       }
+    },
+    "assist_satellite": {
+      "satellite": {
+        "name": "Entrance"
+      }
     }
   },
   "selector": {
@@ -255,7 +258,7 @@
     },
     "speak": {
       "name": "Speak",
-      "description": "Says a text, through text-to-speech, or plays a sound at the entrance, during a ring or the call that follows it. Never places a call.",
+      "description": "Says a text or plays a sound at the entrance, during a ring or the call that follows it, through the intercom's Assist satellite. The voice is that of its pipeline. Never places a call.",
       "fields": {
         "device_id": {
           "name": "Intercom",
@@ -272,14 +275,6 @@
         "media": {
           "name": "Sound",
           "description": "Instead of a text: a media source id, or the path of a sound file in a media folder."
-        },
-        "tts_engine": {
-          "name": "Text-to-speech engine",
-          "description": "Instead of the one from the options."
-        },
-        "language": {
-          "name": "Language",
-          "description": "Instead of the one from the options."
         }
       }
     },

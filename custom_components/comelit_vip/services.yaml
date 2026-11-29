@@ -62,14 +62,6 @@ speak:
       example: media-source://media_source/local/sounds/moment.mp3
       selector:
         text:
-    tts_engine:
-      selector:
-        entity:
-          domain: tts
-    language:
-      example: de
-      selector:
-        text:
 quick_reply:
   fields:
     device_id:

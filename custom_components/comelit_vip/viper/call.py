@@ -146,6 +146,7 @@ class VideoCall:
         self.released = False  # the panel ended the call
         self.pictures = 0  # video packets with the marker bit: one per picture
         self.on_close: Callable[[], None] | None = None
+        self.on_audio: Callable[[bytes], None] | None = None  # the entrance's sound, A-law, as it arrives
         self.release_cause: int | None = None
         self.end_reason = ""
         self._watcher: asyncio.Task | None = None
@@ -382,6 +383,8 @@ class VideoCall:
                 self.first_audio_at = self._last_media
             if not self.voice or packet.payload_type != AUDIO_PAYLOAD_TYPE:
                 return
+            if self.on_audio is not None:
+                self.on_audio(packet.payload)
         else:
             self.frames += 1
             self.pictures += packet.marker
