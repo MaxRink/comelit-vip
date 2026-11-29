@@ -153,6 +153,8 @@ class LiveTranscript:
         self.latest = ""
         # Calls that are over, newest last.
         self.history: deque[dict] = deque(maxlen=HISTORY_CALLS)
+        self.decisions: deque[dict] = deque(maxlen=50)
+        self.vad_seconds: deque[dict] = deque(maxlen=180)
         # The voice detector: "microvad", or "energy" if that one is not to be had. Chosen at the first sound of a call.
         self.detector = ""
         self._vad: Any | None = None
@@ -161,6 +163,7 @@ class LiveTranscript:
         self._onset_ms = 0
         self._voiced: dict | None = None  # of the utterance that is open: ms of voice, and the detector's highest answer
         self._heard = {"ms": 0, "voice_ms": 0, "peak": 0.0}  # of the whole call, for one line at its end
+        self._second = {"ms": 0, "voice_ms": 0, "peak": 0.0, "level": 0.0}  # of the second that is running
         self._pre: deque[bytes] = deque(maxlen=PRE_ROLL_FRAMES)
         self._speech_ms = 0
         self._silence_ms = 0
@@ -269,6 +272,9 @@ class LiveTranscript:
             with contextlib.suppress(Exception):
                 await asyncio.wait(list(self._pending), timeout=5)
         if self._heard["ms"]:
+            self.hub.capture.note(
+                "vad", call_id=self.call_id, sound_ms=self._heard["ms"], seconds=self.seconds_of(self.call_id)
+            )
             # Tells a detector that hears nothing from an entrance where nobody spoke.
             _LOGGER.debug(
                 "sound of the call: %.1f s, voice for %d ms, at most %.2f (%s), %d turn(s)",
@@ -309,6 +315,28 @@ class LiveTranscript:
         self._buffer = bytearray()
         self.detector, self._vad, self._vad_rest = "", None, b""
         self._heard = {"ms": 0, "voice_ms": 0, "peak": 0.0}
+        self._second = {"ms": 0, "voice_ms": 0, "peak": 0.0, "level": 0.0}
+
+    def _watch(self, alaw: bytes, likely: float) -> None:
+        """Keep, for each second of sound, how much voice the detector found in it and how loud it was. No sound."""
+        second = self._second
+        second["ms"] += FRAME_MS
+        second["voice_ms"] += FRAME_MS if likely >= VOICE_START else 0
+        second["peak"] = max(second["peak"], likely)
+        second["level"] = max(second["level"], frame_energy(alaw))
+        if second["ms"] >= 1000:
+            self.vad_seconds.append(
+                {
+                    "call_id": self.call_id,
+                    "second": self._heard["ms"] // 1000,
+                    "voice_ms": second["voice_ms"],
+                    "peak": round(second["peak"], 2),
+                    "level": round(second["level"]),
+                    "in_utterance": self._queue is not None,
+                    "detector": self.detector,
+                }
+            )
+            self._second = {"ms": 0, "voice_ms": 0, "peak": 0.0, "level": 0.0}
 
     def _voice(self, alaw: bytes, pcm: bytes) -> float:
         """Return how likely this frame is speech, from 0 to 1."""
@@ -344,6 +372,7 @@ class LiveTranscript:
         self._heard["ms"] += FRAME_MS
         self._heard["voice_ms"] += FRAME_MS if likely >= VOICE_START else 0
         self._heard["peak"] = max(self._heard["peak"], likely)
+        self._watch(alaw, likely)
         if self._queue is None or self._voiced is None:
             # Not in an utterance. One starts after a little voice in a row, so a click starts none.
             self._pre.append(pcm)
@@ -429,6 +458,19 @@ class LiveTranscript:
             self.add("visitor", text)
             self.overhead_ms.append((loop.time() - before) * 1000)
             del self.overhead_ms[:-200]
+        self.decisions.append(
+            {
+                "at": datetime.now(UTC).isoformat(timespec="seconds"),
+                "call_id": self.call_id,
+                "utterance_ms": times["bytes"] // 32,
+                "voice_ms": voiced["ms"],
+                "peak": round(voiced["peak"], 2),
+                "detector": voiced["detector"],
+                "characters": len(text),
+                "decided": verdict,
+            }
+        )
+        self.hub.capture.note("vad", **self.decisions[-1])
         _LOGGER.debug(
             "utterance of %d ms transcribed %d ms after its end, %d characters, engine busy %d ms; "
             "voice for %d ms, at most %.2f (%s): %s",
@@ -462,6 +504,12 @@ class LiveTranscript:
         self.hub._notify("transcript", {})
 
     # ------------------------------------------------------------------ reports
+    def seconds_of(self, call_id: str) -> list[dict]:
+        """Return what the detector made of each second of one call."""
+        return [
+            {k: v for k, v in second.items() if k != "call_id"} for second in self.vad_seconds if second["call_id"] == call_id
+        ]
+
     def report(self) -> dict:
         """Return counts and times for the diagnostics. No text."""
         return {
@@ -472,6 +520,9 @@ class LiveTranscript:
             "voice_detector": self.detector or "not chosen yet",
             "utterances": self.segments,
             "utterances_dropped": dict(self.dropped),
+            # What the detector decided, utterance by utterance and second by second. Figures only, no words.
+            "decisions": list(self.decisions),
+            "seconds": list(self.vad_seconds),
             "turns_now": len(self.turns),
             "calls_kept": len(self.history),
             "end_of_speech_to_text_ms": {"p50": percentile(self.final_ms, 0.5), "p95": percentile(self.final_ms, 0.95)},

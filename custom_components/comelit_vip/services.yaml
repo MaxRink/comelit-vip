@@ -184,3 +184,65 @@ clear_history:
       selector:
         config_entry:
           integration: comelit_vip
+run_timing_experiment:
+  fields:
+    variants:
+      required: true
+      example: '["baseline", "voice_first,video_delay_ms=300", "no_sound"]'
+      selector:
+        object:
+    calls_per_variant:
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 20
+          mode: box
+    seconds:
+      default: 12
+      selector:
+        number:
+          min: 1
+          max: 45
+          mode: box
+          unit_of_measurement: s
+    gap:
+      default: 5
+      selector:
+        number:
+          min: 0
+          max: 300
+          mode: box
+          unit_of_measurement: s
+    not_before:
+      selector:
+        time:
+    not_after:
+      selector:
+        time:
+    allow_noise:
+      default: false
+      selector:
+        boolean:
+    wait:
+      default: false
+      selector:
+        boolean:
+    device_id:
+      selector:
+        device:
+          integration: comelit_vip
+    entry_id:
+      selector:
+        config_entry:
+          integration: comelit_vip
+stop_timing_experiment:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: comelit_vip
+    entry_id:
+      selector:
+        config_entry:
+          integration: comelit_vip

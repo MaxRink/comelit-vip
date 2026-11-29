@@ -36,6 +36,7 @@ class ComelitVipResponderSwitch(ComelitVipEntity, SwitchEntity, RestoreEntity):
     It never opens anything, on or off.
     """
 
+    _attr_entity_category = EntityCategory.CONFIG
     _attr_translation_key = "responder_mode"
 
     def __init__(self, hub: ComelitVipHub) -> None:
@@ -83,6 +84,8 @@ class ComelitVipTraceSwitch(ComelitVipEntity, SwitchEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "protocol_trace"
+    # A debug tool: there, but not on the device page of a new installation until it is enabled.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, hub: ComelitVipHub) -> None:
         """Initialize the entity."""
@@ -126,6 +129,8 @@ class ComelitVipCaptureSwitch(ComelitVipEntity, SwitchEntity):
 
     _attr_entity_category = EntityCategory.DIAGNOSTIC
     _attr_translation_key = "debug_capture"
+    # A debug tool: there, but not on the device page of a new installation until it is enabled.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, hub: ComelitVipHub) -> None:
         """Initialize the entity."""

@@ -14,6 +14,7 @@ from fake_panel import until
 from homeassistant.components import stt
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
+from options_form import grouped
 from test_speak import UNIQUE_ID, _ringing, entry, panel  # noqa: F401
 
 from custom_components.comelit_vip import transcript
@@ -256,10 +257,12 @@ async def test_options_ask_before_a_cloud_engine(hass, entry):  # noqa: F811
     flow = await hass.config_entries.options.async_init(entry.entry_id)
     wanted = {CONF_LIVE_TRANSCRIPT: True, CONF_TRANSCRIPT_STT: "stt.home_assistant_cloud", CONF_RTSP_PORT: 18998}
 
-    result = await hass.config_entries.options.async_configure(flow["flow_id"], wanted)
-    assert result["errors"] == {CONF_TRANSCRIPT_STT: "stt_not_local"}
+    result = await hass.config_entries.options.async_configure(flow["flow_id"], grouped(wanted))
+    assert result["errors"] == {"base": "stt_not_local"}
 
-    result = await hass.config_entries.options.async_configure(flow["flow_id"], {**wanted, CONF_TRANSCRIPT_CLOUD_OK: True})
+    result = await hass.config_entries.options.async_configure(
+        flow["flow_id"], grouped({**wanted, CONF_TRANSCRIPT_CLOUD_OK: True})
+    )
     assert result["type"] == "create_entry"
     await hass.async_block_till_done()  # the new port reloads the entry
 

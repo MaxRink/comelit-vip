@@ -84,6 +84,9 @@
       },
       "debug_capture": {
         "name": "Debug-Aufzeichnung Größe"
+      },
+      "last_live_view": {
+        "name": "Letzte Live-Ansicht"
       }
     },
     "event": {
@@ -149,20 +152,194 @@
   "options": {
     "step": {
       "init": {
-        "data": {
-          "door_hold_seconds": "Tür offen halten (s)",
-          "door_hold_interval": "Abstand der Impulse beim Offenhalten",
-          "call_cooldown": "Pause nach einem eigenen Anruf",
-          "call_cooldown_min": "Pause, sobald die Anlage den Anruf beendet hat",
-          "capture_days": "Debug-Aufzeichnung (Tage)",
-          "capture_max_mb": "Debug-Aufzeichnung: größte Größe",
-          "capture_bundle_hours": "Debug-Paket: Stunden der Aufzeichnung",
-          "video_size": "Angefragte Bildgröße",
-          "video_fps": "Angefragte Bildrate",
-          "video_key_frame_seconds": "Schlüsselbild anfordern alle",
-          "video_bitrate": "Rate-Feld der Videoanfrage"
+        "title": "Comelit ViP: Einstellungen",
+        "description": "Der Monitor sendet Bild nur während eines Anrufs und erlaubt nur einen zur Zeit; ein laufender Strom macht den Monitor an der Wand so lange unbenutzbar. Einstellungen, die man im Alltag nie braucht, stehen in den Abschnitten Erweitert, die zugeklappt sind.",
+        "sections": {
+          "group_live_view": {
+            "name": "Live-Ansicht",
+            "description": "Den Eingang ansehen, ohne dass jemand klingelt.",
+            "data": {
+              "live_view": "Live-Ansicht ohne Klingeln (ruft den Eingang über den gemeinsamen Bus an)",
+              "live_view_seconds": "Längste Live-Ansicht in Sekunden",
+              "live_view_sound": "Ton in der Live-Ansicht"
+            },
+            "data_description": {
+              "live_view": "Aus (Vorgabe): Home Assistant ruft den Eingang nie von sich aus an. An: ein Anruf wird nur nach einer ausdrücklichen Aktion gestartet (Schalter Kamera live, Schnappschuss, Video aufnehmen, die Klingel-Optionen). Die Kamera nur zu öffnen startet keinen. Nur im Kit-Modus. Ein Anruf belegt den Bus, den sich alle Wohnungen teilen.",
+              "live_view_seconds": "Ein eigener Anruf wird nach dieser Zeit aufgelegt, egal wer noch zuschaut. Vorgabe 30. Ein Anruf dauert höchstens so lange, wie der Bus-Wächter pro Minute erlaubt (45 s).",
+              "live_view_sound": "An (Vorgabe): der Schalter Kamera live öffnet mit dem Anruf den Ton. Du hörst den Eingang; Mikrofon der Karte, Schnellantworten und Durchsagen sind dort zu hören. Aus: nur Bild. Gemessen an einer 6741W: der Ton kommt etwa 5,5 s nach dem Einschalten, das Bild nach etwa 3,3 s; mit Ton sinkt die Bildrate von 15,5 auf etwa 11 Bilder pro Sekunde."
+            }
+          },
+          "group_picture": {
+            "name": "Bild",
+            "description": "Was bei der Anlage angefragt wird. Sie rundet jede Anfrage auf einen Modus, den sie hat.",
+            "data": {
+              "video_size": "Angefragte Bildgröße",
+              "video_fps": "Angefragte Bildrate",
+              "video_bitrate": "Rate-Feld der Videoanfrage"
+            },
+            "data_description": {
+              "video_size": "Eine 6741W hat zwei Bilder: 320x240 (Vorgabe) und 640x240, ein Halbbild, das im Format 4:3 gezeigt werden muss. Jede größere Größe ergibt 640x240. Beide zeigen denselben Ausschnitt. Siehe docs/video-settings.md.",
+              "video_fps": "Vorgabe 16. Eine 6741W sendet für 16 und für 30 etwa 15,5 Bilder pro Sekunde. 5 beachtet sie nicht: es kamen 12 pro Sekunde mit mehr Verlust.",
+              "video_bitrate": "auto (Vorgabe) ist der Wert der App: 0 für 320x240, 1000 für ein größeres Bild. Eine 6741W beachtet es bei 640x240: 0 ergab etwa 360 kbit/s, 512 ergab 510, 1000 ergab 1080."
+            }
+          },
+          "group_picture_advanced": {
+            "name": "Erweitert: Bild",
+            "description": "So lassen, außer du misst etwas.",
+            "data": {
+              "video_key_frame_seconds": "Schlüsselbild anfordern alle"
+            },
+            "data_description": {
+              "video_key_frame_seconds": "0 (Vorgabe) überlässt es der Anlage, die alle vier Sekunden ein Schlüsselbild sendet; wer dazwischen einschaltet, wartet auf das nächste. Jede Anforderung ist eine wiederholte Videoanfrage, auf die eine 6741W etwa eine halbe Sekunde später mit einem Schlüsselbild antwortet."
+            }
+          },
+          "group_talk": {
+            "name": "Gespräch & Sprache",
+            "description": "Schnellantworten, gesprochener Text, der Assist-Satellit, das Live-Transkript.",
+            "data": {
+              "quick_replies": "Schnellantworten, eine pro Zeile",
+              "talk_gain": "Lautstärke von gesprochenem Text und Tönen",
+              "speak_auto_answer": "Etwas sagen nimmt das Klingeln an",
+              "conversation_seconds": "Längstes Gespräch des Satelliten in Sekunden",
+              "live_transcript": "Live-Transkript dessen, was der Besucher sagt",
+              "transcript_stt": "Spracherkennung für das Live-Transkript",
+              "transcript_cloud_ok": "Eine Spracherkennung erlauben, die nicht lokal ist",
+              "transcripts": "Transkripte der Gespräche des Satelliten behalten",
+              "transcript_days": "Tage, die Transkripte behalten werden"
+            },
+            "data_description": {
+              "quick_replies": "Jede Zeile wird ein Knopf und kann während eines Klingelns am Eingang gesagt werden. Höchstens acht. Ein einzelnes - bedeutet keine; ein geleertes Feld behält, was gespeichert war.",
+              "talk_gain": "100 (Vorgabe) lässt den Ton, wie er ist. Das Mikrofon eines Live-Gesprächs ändert es nicht.",
+              "speak_auto_answer": "An (Vorgabe): eine Schnellantwort oder die Aktion Sprechen während eines unbeantworteten Klingelns nimmt erst an und spricht dann. Die anderen Stationen hören auf zu klingeln. Aus: sie werden abgelehnt, bis angenommen wurde.",
+              "conversation_seconds": "Ein Gespräch zwischen dem Assist-Satelliten und einem Besucher endet nach dieser Zeit. Vorgabe 60.",
+              "live_transcript": "Aus (Vorgabe): nichts, was ein Besucher sagt, wird zu Text. An: sobald ein Anruf seinen Ton offen hat, geht der Ton des Eingangs an die Spracherkennung; der Text wird gezeigt und für die unten eingestellten Tage behalten. Das verarbeitet die Sprache von Menschen an einem gemeinsamen Eingang; du bist dafür verantwortlich, sie zu informieren.",
+              "transcript_stt": "Leer: die Erkennung der Assist-Pipeline des Eingangs. Eine lokale Erkennung wird empfohlen.",
+              "transcript_cloud_ok": "Aus (Vorgabe). Nur mit Haken wird eine Erkennung benutzt, die nicht als lokal bekannt ist; dann verlässt die Sprache der Besucher das Haus.",
+              "transcripts": "Aus (Vorgabe): nichts wird aufgeschrieben. An: jedes Gespräch des Assist-Satelliten wird als Text im Clip-Ordner unter transcripts gespeichert. Gespräche, die du selbst führst, werden nie mitgeschrieben. Die Worte eines Besuchers sind personenbezogene Daten.",
+              "transcript_days": "Ältere Transkripte werden gelöscht. Vorgabe 30."
+            }
+          },
+          "group_talk_advanced": {
+            "name": "Erweitert: Gespräch & Sprache",
+            "description": "Feineinstellung des Transkripts und Sprechererkennung.",
+            "data": {
+              "transcript_vad_ms": "Pause, die eine Äußerung beendet",
+              "transcript_interim": "Zwischentext zeigen, solange noch jemand spricht",
+              "transcript_voice_detector": "Stimme von Geräusch trennen mit dem Stimmdetektor von Assist",
+              "speaker_id_url": "Dienst zur Sprechererkennung (experimentell, nur lokal)"
+            },
+            "data_description": {
+              "transcript_vad_ms": "Vorgabe 500 ms. Kürzer zeigt den Text früher und trennt Sätze an kurzen Pausen.",
+              "transcript_interim": "An (Vorgabe): eine Äußerung, die andauert, wird alle anderthalb Sekunden neu erkannt. Das kostet die Erkennung zusätzliche Arbeit.",
+              "transcript_voice_detector": "An (Vorgabe): eine Äußerung beginnt erst, wenn der Detektor der Assist-Pipeline (microVAD) eine Stimme hört; Rauschen und Verkehr beginnen keine. Aus: der Pegel entscheidet, wie bis 0.3.4. Ausschalten, wenn ein sprechender Besucher nicht erkannt wird; die Diagnose zeigt, was der Detektor gehört hat.",
+              "speaker_id_url": "Leer (Vorgabe): aus. Die Adresse eines Dienstes im eigenen Netz, der die Stimme eines Besuchers mit angelernten vergleicht. Stimmabdrücke sind biometrische Daten. Nur Personen anlernen, die zugestimmt haben."
+            }
+          },
+          "group_door": {
+            "name": "Tür",
+            "description": "Die Tür nach einem Druck offen halten.",
+            "data": {
+              "door_hold_seconds": "Tür offen halten (s)",
+              "door_hold_interval": "Abstand der Impulse beim Offenhalten"
+            },
+            "data_description": {
+              "door_hold_seconds": "Nach einem Druck wird das Öffnen so lange in Impulsen wiederholt. 0 (Vorgabe) ist ein einzelnes Öffnen. Höchstens 30 s. Der Regler Tür offen halten am Gerät stellt es danach ein.",
+              "door_hold_interval": "Auf die Öffnungszeit des Schlosses an der Außenstation einstellen. 3 s (Vorgabe), wenn sie nicht bekannt ist."
+            }
+          },
+          "group_ring": {
+            "name": "Klingeln",
+            "description": "Was passiert, wenn jemand klingelt.",
+            "data": {
+              "preview_on_ring": "Vorschau beim Klingeln",
+              "preview_clip_seconds": "Vorschau-Clip in Sekunden (0: kein Clip)",
+              "snapshot_on_ring": "Ein Bild aufnehmen, wenn jemand klingelt",
+              "record_on_ring": "Einen Clip aufnehmen, wenn jemand klingelt",
+              "record_seconds": "Länge des Clips in Sekunden",
+              "record_path": "Ordner für Clips"
+            },
+            "data_description": {
+              "preview_on_ring": "An (Vorgabe): bei einem Klingeln vom Eingang nimmt Home Assistant am Anruf des Klingelns teil, ohne anzunehmen, und behält das erste Bild als Standbild der Kamera und als Datei. Monitor und Telefone klingeln weiter. Das Klingeln belegt den Bus ohnehin; es kostet nichts zusätzlich.",
+              "preview_clip_seconds": "Ein kurzer Clip des Besuchers, neben dem Bild als MP4 gespeichert, das Benachrichtigungen auf dem Telefon abspielen können.",
+              "snapshot_on_ring": "Aus (Vorgabe). Die Vorschau beim Klingeln behält schon ein Bild, ohne den Bus zu belasten; diese Option startet nach dem Klingeln einen eigenen Anruf.",
+              "record_on_ring": "Aus (Vorgabe). An: nach einem Klingeln, das hier niemand angenommen hat, nimmt ein eigener Anruf einen Clip auf. Das braucht die Live-Ansicht ohne Klingeln und belegt den gemeinsamen Bus für die Länge des Clips.",
+              "record_seconds": "Vorgabe 15. Jede Sekunde ist eine Sekunde Anruf auf dem gemeinsamen Bus.",
+              "record_path": "Muss in einem Medienordner von Home Assistant oder in allowlist_external_dirs liegen. Bilder, Clips, Transkripte und Debug-Pakete landen hier."
+            }
+          },
+          "group_debug": {
+            "name": "Aufzeichnung & Fehlersuche",
+            "description": "Für ein Problem, das du melden willst. Im Alltag aus.",
+            "data": {
+              "capture_days": "Debug-Aufzeichnung (Tage)",
+              "log_subsystems": "Teile, für die die Protokollstufe gilt (keine: alle)"
+            },
+            "data_description": {
+              "capture_days": "0 (Vorgabe) ist aus. Zeichnet jeden Protokollrahmen und jedes Ereignis für so viele Tage auf die Platte auf, ohne Ton, Bild und Token.",
+              "log_subsystems": "Die Auswahl Protokollstufe am Gerät setzt die Stufe dieser Teile. Die anderen bleiben bei info."
+            }
+          },
+          "group_debug_advanced": {
+            "name": "Erweitert: Fehlersuche und Experimente",
+            "description": "Die Protokollspur, die Größe der Aufzeichnung und Experiment-Schalter für eigene Anrufe.",
+            "data": {
+              "trace_minutes": "Protokollspur schaltet sich ab nach",
+              "trace_file": "Protokollspur auch in eine Datei",
+              "capture_max_mb": "Debug-Aufzeichnung: größte Größe",
+              "capture_bundle_hours": "Debug-Paket: Stunden der Aufzeichnung",
+              "experiment": "Experiment-Schalter für eigene Anrufe"
+            },
+            "data_description": {
+              "trace_minutes": "Minuten. Vorgabe 30. Die Spur hält jeden Rahmen fest und bleibt deshalb nicht dauerhaft an.",
+              "trace_file": "Aus (Vorgabe). Unter comelit_vip im Konfigurationsordner, höchstens drei Dateien zu 10 MB.",
+              "capture_max_mb": "Vorgabe 2048 MB. Die ältesten Stunden werden zuerst gelöscht. Sie pausiert, wenn weniger als 5 GB der Platte frei sind.",
+              "capture_bundle_hours": "Vorgabe 24. 0 lässt die Aufzeichnung aus dem Paket weg.",
+              "experiment": "Leer (Vorgabe): jeder Anruf wird aufgebaut wie in 0.3.5. Ein Variantenname oder Paare key=value, zum Beispiel voice_first,video_delay_ms=300. Gilt für jede Live-Ansicht, bis das Feld wieder geleert wird. Siehe docs/experiment-plan-audio-start.md."
+            }
+          },
+          "group_connection": {
+            "name": "Verbindung",
+            "description": "Der Videostrom für andere Geräte und der Modus des Monitors.",
+            "data": {
+              "rtsp_port": "RTSP-Port",
+              "expose_stream": "Andere Geräte dürfen den Strom erreichen",
+              "rtsp_host": "Adresse, die andere Geräte benutzen sollen (zum Beispiel für Frigate)",
+              "monitor_mode": "Modus des Monitors (DIP-Schalter S3-1)"
+            },
+            "data_description": {
+              "rtsp_port": "Der Port, auf dem der Videostrom auf diesem Rechner angeboten wird. Vorgabe 8554. Nur ändern, wenn etwas anderes den Port benutzt; die Integration lädt neu.",
+              "expose_stream": "Aus (Vorgabe): nur Home Assistant kann den Strom öffnen. An: jedes Gerät im Netz kann es, und jeder offene Strom hält einen Anruf an der Anlage, während dessen der Monitor an der Wand nicht benutzbar ist.",
+              "rtsp_host": "Leer (Vorgabe): die Adresse von Home Assistant. Zählt nur, wenn der Schalter darüber an ist.",
+              "monitor_mode": "Automatisch (Vorgabe) liest den Modus aus dem Wert pm-always-on, den der Monitor meldet. Im Gebäude-Modus schaltet der Monitor im Standby sein WLAN ab und wacht nur für einen Anruf oder eine Berührung auf; Türöffner, Aktoren und Live-Ansicht gehen dann nur während oder direkt nach einem Anruf. Im Kit-Modus bleibt er im Netz."
+            }
+          },
+          "group_connection_advanced": {
+            "name": "Erweitert: Verbindung und Bus",
+            "description": "Wachhalten, Wiederverbinden und wie viel vom gemeinsamen Bus eigene Anrufe belegen dürfen. Die Vorgaben schützen die anderen Wohnungen.",
+            "data": {
+              "keepalive_interval": "Wachhalte-Intervall in Sekunden (leer: nach Modus)",
+              "reconnect_max": "Kit-Modus: längste Wartezeit zwischen Verbindungsversuchen in Sekunden (leer: 30)",
+              "probe_interval": "Abstand der Weckproben in Sekunden",
+              "call_budget": "Sekunden Anruf pro Minute auf dem gemeinsamen Bus",
+              "call_cooldown": "Pause nach einem eigenen Anruf",
+              "call_cooldown_min": "Pause, sobald die Anlage den Anruf beendet hat"
+            },
+            "data_description": {
+              "keepalive_interval": "Nach so vielen Sekunden ohne ein Wort vom Monitor fragt Home Assistant seinen Status ab. Leer (Vorgabe): 30 s im Kit-Modus, sonst 240. Kein Intervall hält einen Monitor im Gebäude-Modus wach.",
+              "reconnect_max": "Im Kit-Modus beginnt die Wartezeit bei 5 Sekunden und verdoppelt sich bis zu diesem Wert. Ein Tür- oder Aktorknopf bei getrennter Verbindung verbindet sofort neu.",
+              "probe_interval": "Vorgabe 3. Solange die Verbindung getrennt ist und der Monitor nicht im Kit-Modus ist, probiert Home Assistant so oft den Port des Monitors. Eine Probe ist ein einfacher TCP-Verbindungsaufbau; nichts davon erreicht den Bus.",
+              "call_budget": "Vorgabe 45. So lange dürfen eigene Anrufe den Bus innerhalb einer Minute belegen; ein einzelner Anruf dauert nie länger. Ein Anruf, der kein Bild bringt, wird nie wiederholt.",
+              "call_cooldown": "Vorgabe 20 s. So lange wird die nächste Live-Ansicht höchstens abgelehnt. Gilt, solange die Anlage ihre Seite des Anrufs nicht geschlossen hat.",
+              "call_cooldown_min": "Die Anlage schließt ihre Seite eines Anrufs kurz nach unserem Auflegen. Ab ihrem letzten Rahmen wartet die nächste Live-Ansicht nur noch so lange. Ein als belegt abgelehnter Anruf wird nach 2 s und 4 s erneut versucht. 0: immer die ganze Pause."
+            }
+          }
         }
       }
+    },
+    "error": {
+      "not_local": "Der Dienst zur Sprechererkennung muss im lokalen Netz sein.",
+      "stt_not_local": "Diese Spracherkennung ist nicht als lokal bekannt. Die Sprache der Besucher würde das Haus verlassen. Wähle eine lokale Erkennung oder setze den Haken, der diese erlaubt.",
+      "bad_experiment": "Die Experiment-Schalter wurden nicht verstanden. Ein Variantenname oder Paare key=value; siehe docs/experiment-plan-audio-start.md."
     }
   }
 }

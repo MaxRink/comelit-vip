@@ -46,7 +46,7 @@ def summarise(day: Path, addresses: bool) -> None:
     """Print the counts of one day."""
     frames, unknown, foreign, foreign_to, link, events, logs = (Counter() for _ in range(7))
     ours = ""
-    calls = []
+    calls, experiments, clients, timelines, voice = [], [], [], [], []
     total = 0
     for record in records(day):
         total += 1
@@ -94,6 +94,14 @@ def summarise(day: Path, addresses: bool) -> None:
             events[record.get("type") or "?"] += 1
         elif kind == "call":
             calls.append(record)
+        elif kind == "experiment":
+            experiments.append(record)
+        elif kind == "rtsp":
+            clients.append(record)
+        elif kind == "timeline":
+            timelines.append(record)
+        elif kind == "vad" and "decided" in record:
+            voice.append(record)
 
     print(f"== {day.name} ==  {total} records, our address {ours or 'unknown'}")
     for title, counter in (
@@ -122,6 +130,57 @@ def summarise(day: Path, addresses: bool) -> None:
                 f"{video.get('width')}x{video.get('height')} {video.get('fps')} fps {video.get('kbps')} kbit/s, "
                 f"first video {call.get('first_video_ms')} ms, first sound {call.get('first_audio_ms')} ms"
             )
+            debug = call.get("debug") or {}
+            sound, rate, pause = (
+                debug.get("audio_start") or {},
+                debug.get("video_rate") or {},
+                call.get("after_last_call") or {},
+            )
+            before, during = rate.get("before_sound") or {}, rate.get("with_sound") or {}
+            print(
+                f"    variant {call.get('variant') or '-'} {debug.get('experiment') or ''}; sound asked {call.get('voice_status_ms')} ms, "
+                f"first frame {sound.get('first_frame_dbfs')} dBFS, quiet for {sound.get('leading_quiet_ms')} ms; "
+                f"video {before.get('fps')} fps {before.get('kbps')} kbit/s before the sound, "
+                f"{during.get('fps')} fps {during.get('kbps')} kbit/s with it; "
+                f"tried {pause.get('since_our_release_ms')} ms after our release, "
+                f"{pause.get('since_panel_closed_ms')} ms after the panel closed, accepted {call.get('accepted')}"
+            )
+    for run in experiments:
+        print(
+            f"timing experiment {run.get('run_id')}: stopped {run.get('stopped') or 'no, it ran to its end'}, {run.get('file')}"
+        )
+        for name, figures in ((run.get("summary") or {}).get("variants") or {}).items():
+            print(f"  {name}: {figures.get('calls')} call(s), {figures.get('failed')} failed")
+            for key in (
+                "answer_ms",
+                "first_video_ms",
+                "first_audio_ms",
+                "audio_after_voice_status_ms",
+                "video_fps",
+                "video_kbps",
+            ):
+                spread = figures.get(key) or {}
+                print(f"    {key}: median {spread.get('median')}, p90 {spread.get('p90')}, n {spread.get('n', 0)}")
+    if timelines:
+        print(f"wire timelines: {len(timelines)}")
+        for timeline in timelines:
+            frames = timeline.get("frames") or []
+            print(
+                f"  {timeline.get('at', '')[11:19]} {timeline.get('kind')} ({timeline.get('note')}): {len(frames)} frame(s), "
+                f"{len(timeline.get('media_streams') or [])} media stream(s)"
+            )
+    if clients:
+        print(f"RTSP clients: {len(clients)}")
+        for client in clients:
+            print(
+                f"  {client.get('connected_at', '')[11:19]} {client.get('user_agent') or '?'}: describe {client.get('describe_ms')} ms, "
+                f"answered {client.get('describe_answered_ms')} ms, play {client.get('play_ms')} ms, "
+                f"first video {client.get('first_video_sent_ms')} ms, first sound {client.get('first_audio_sent_ms')} ms"
+            )
+    if voice:
+        print(f"voice detector decisions: {len(voice)}")
+        for name, count in Counter(f"{item.get('detector')}: {item.get('decided')}" for item in voice).most_common():
+            print(f"  {name}: {count}")
     print()
 
 

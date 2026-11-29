@@ -28,6 +28,7 @@ from .const import (
     CONF_CONVERSATION_SECONDS,
     CONF_DOOR_HOLD,
     CONF_DOOR_HOLD_INTERVAL,
+    CONF_EXPERIMENT,
     CONF_EXPOSE_STREAM,
     CONF_KEEPALIVE_INTERVAL,
     CONF_LIVE_TRANSCRIPT,
@@ -104,9 +105,12 @@ from .const import (
     SERVICE_NOTE_VISITOR,
     SERVICE_QUICK_REPLY,
     SERVICE_RING_ACTION,
+    SERVICE_RUN_EXPERIMENT,
     SERVICE_SPEAK,
+    SERVICE_STOP_EXPERIMENT,
     VIDEO_SIZES,
 )
+from .experiment import DEFAULT_GAP, DEFAULT_SECONDS, MAX_CALLS, MAX_SECONDS, parse_variant
 from .hub import ComelitVipHub, default_record_path
 from .speaker_id import HttpSpeakerId
 from .viper.session import ViperAuthError, ViperError
@@ -300,6 +304,11 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
         # The option is the default; the number entity sets the timeout per use.
         hub.live_view_default = hub.live_view_seconds = default_timeout
     hub.call_budget = float(entry.options.get(CONF_CALL_BUDGET, DEFAULT_CALL_BUDGET))
+    try:
+        hub.experiment = parse_variant(entry.options.get(CONF_EXPERIMENT) or "", option=True)
+    except ValueError as err:
+        _LOGGER.error("the experiment switches of the options are ignored: %s", err)
+        hub.experiment = {}
     hub.async_options_changed()
 
 
@@ -390,6 +399,47 @@ def _register_services(hass: HomeAssistant) -> None:
     async def _delete_transcripts(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
         return {"deleted": await hub.async_delete_transcripts()}
 
+    async def _run_experiment(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
+        try:
+            variants = [parse_variant(spec) for spec in call.data["variants"]]
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+        if not call.data["allow_noise"] and any(variant.get("fill") == "noise" for variant in variants):
+            raise ServiceValidationError("a variant sends the low noise to the entrance; set allow_noise to run it")
+        return await hub.async_run_experiment(
+            variants,
+            wait=call.data["wait"],
+            calls=call.data["calls_per_variant"],
+            seconds=call.data["seconds"],
+            gap=call.data["gap"],
+            not_before=call.data.get("not_before"),
+            not_after=call.data.get("not_after"),
+        )
+
+    async def _stop_experiment(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
+        return await hub.async_stop_experiment()
+
+    _action(
+        SERVICE_RUN_EXPERIMENT,
+        TARGET_SCHEMA.extend(
+            {
+                vol.Required("variants"): vol.All(
+                    cv.ensure_list, vol.Length(min=1, max=MAX_CALLS), [vol.Any(cv.string, dict)]
+                ),
+                vol.Optional("calls_per_variant", default=1): vol.All(vol.Coerce(int), vol.Range(min=1, max=MAX_CALLS)),
+                vol.Optional("seconds", default=DEFAULT_SECONDS): vol.All(
+                    vol.Coerce(float), vol.Range(min=1, max=MAX_SECONDS)
+                ),
+                vol.Optional("gap", default=DEFAULT_GAP): vol.All(vol.Coerce(float), vol.Range(min=0, max=300)),
+                vol.Optional("not_before"): cv.time,
+                vol.Optional("not_after"): cv.time,
+                vol.Optional("allow_noise", default=False): cv.boolean,
+                vol.Optional("wait", default=False): cv.boolean,
+            }
+        ),
+        _run_experiment,
+    )
+    _action(SERVICE_STOP_EXPERIMENT, TARGET_SCHEMA, _stop_experiment)
     _action(
         SERVICE_RING_ACTION,
         TARGET_SCHEMA.extend(

@@ -41,6 +41,8 @@ class ComelitVipLogLevel(ComelitVipEntity, SelectEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_options = list(LEVELS)  # noqa: RUF012
     _attr_translation_key = "log_level"
+    # A debug tool: there, but not on the device page of a new installation until it is enabled.
+    _attr_entity_registry_enabled_default = False
 
     def __init__(self, hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
         """Initialize the entity."""

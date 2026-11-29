@@ -12,6 +12,7 @@ import pytest
 from fake_panel import ENTRANCE, until
 from homeassistant.const import CONF_HOST, CONF_TOKEN
 from homeassistant.helpers import device_registry as dr
+from options_form import grouped, shown
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 from test_live_switch import _turn
 from test_live_view import on, panel  # noqa: F401
@@ -46,11 +47,7 @@ def _entry(**options) -> MockConfigEntry:
 async def _save_as_shown(hass, entry) -> dict:
     """Send the form back as a client does that only has its defaults: every field at the value shown."""
     form = await hass.config_entries.options.async_init(entry.entry_id)
-    shown = {}
-    for key in form["data_schema"].schema:
-        if callable(getattr(key, "default", None)) and key.default() is not None:
-            shown[str(key)] = key.default()
-    result = await hass.config_entries.options.async_configure(form["flow_id"], shown)
+    result = await hass.config_entries.options.async_configure(form["flow_id"], grouped(shown(form)))
     assert result["type"].value == "create_entry"
     return dict(result["data"])
 

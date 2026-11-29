@@ -44,10 +44,11 @@ def test_blueprints_load(name):
 
 
 def test_intercom_view_is_yaml():
-    view = yaml_util.parse_yaml((ROOT / "docs" / "intercom-view.yaml").read_text())
+    for name in ("intercom-view.yaml", "intercom-view-generic.yaml"):
+        views = yaml_util.parse_yaml((ROOT / "docs" / name).read_text())["views"]
 
-    assert view[0]["path"] == "intercom"
-    assert view[0]["cards"][0]["cards"][0]["media"] == "video,audio,microphone"
+        assert [view["path"] for view in views] == ["intercom", "intercom-technik"]
+        assert views[0]["sections"][0]["cards"][1]["media"] == "video,audio,microphone"
 
 
 async def _phone(hass) -> str:

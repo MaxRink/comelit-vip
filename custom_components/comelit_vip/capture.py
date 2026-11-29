@@ -8,7 +8,11 @@ one line: ``t`` the time, ``k`` the kind, and the fields of that kind.
             connection, numbers, opcode, addresses and the bytes in hex
     log     one line of a subsystem logger, at debug level
     event   what the integration reported: rings, call ends, door presses
-    call    the figures of a call that is over
+    call    the figures of a call that is over, with how its sound started
+    timeline    the frames of one call or ring, in ms from its start
+    rtsp    what one client of the relay did and when, as it leaves
+    vad     what the voice detector made of one utterance, and of each second of a call
+    experiment  the summary of a timing experiment
 
 Kept out: the content of sound and video (a media frame is its length,
 payload type, sequence number, timestamp and source), the token, and any
@@ -17,16 +21,19 @@ spoken text unless the live transcript is switched on.
 
 from __future__ import annotations
 
+import contextlib
 import gzip
 import json
 import logging
 import shutil
+import struct
+import time
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from .viper.ctp import describe_body, parse_ctp_packet
-from .viper.frames import MGMT_HANDLE
+from .viper.frames import MGMT_HANDLE, parse_mgmt
 from .viper.wire import describe_frame, scrub
 
 FLUSH_SECONDS = 5.0
@@ -48,6 +55,93 @@ _OPCODES = {
     0x0070: "voice status",
 }
 _TEXT_KEYS = ("text", "partial", "turns", "heard", "said")
+_MGMT = {"cdab0100": "open", "cdab0200": "open ack", "ef010300": "close", "ef010400": "close ack"}
+_FLAGS = {0x00: "ack", 0x20: "fin", 0x40: "data", 0x60: "data, fin", 0xC0: "open"}
+TIMELINE_FRAMES = 400
+TIMELINE_MEDIA_FIRST = 3  # of each media stream the first packets are kept one by one, the rest counted
+TIMELINE_BODY = 48  # bytes of a CTP body kept, in hex
+
+
+class WireTimeline:
+    """The frames of one call, each with its ms from the start: what was sent and what came, in order.
+
+    No sound and no picture: a media stream is its handle, its payload
+    type, its first packets and a count. A JSON message is its name.
+    """
+
+    def __init__(self, kind: str) -> None:
+        self.kind = kind
+        self.at = datetime.now(UTC)
+        self.start = time.monotonic()
+        self.frames: list[dict] = []
+        self.media: dict[str, dict] = {}
+        self.dropped = 0
+        self.note = ""
+        self.until: float | None = None  # once the call is over: until when its last frames are still taken
+
+    def frame(self, direction: str, handle: int, payload: bytes, media: bool, ctpp: bool) -> None:
+        """Keep one frame."""
+        entry: dict[str, object] = {
+            "ms": round((time.monotonic() - self.start) * 1000),
+            "dir": direction,
+            "h": f"{handle:#06x}",
+        }
+        if media:
+            rtp = len(payload) >= 12 and payload[0] >> 6 == 2
+            kind = payload[1] & 0x7F if rtp else None
+            stream = self.media.setdefault(
+                f"{direction} {handle:#06x} pt {kind}",
+                {"dir": direction, "h": f"{handle:#06x}", "pt": kind, "packets": 0, "bytes": 0, "first_ms": entry["ms"]},
+            )
+            stream["packets"] += 1
+            stream["bytes"] += len(payload)
+            stream["last_ms"] = entry["ms"]
+            if stream["packets"] > TIMELINE_MEDIA_FIRST:
+                return
+            entry.update(ch="media", pt=kind, len=len(payload))
+            if rtp:
+                entry.update(seq=int.from_bytes(payload[2:4], "big"), ts=int.from_bytes(payload[4:8], "big"))
+        elif ctpp:
+            entry["ch"] = "ctpp"
+            try:
+                packet = parse_ctp_packet(payload)
+            except ValueError:
+                entry["what"] = "not a CTP packet"
+            else:
+                name = _OPCODES.get(packet.opcode, "unknown") if packet.opcode is not None else ""
+                entry.update(
+                    conn=packet.connection.hex(),
+                    flags=f"{packet.flags:#04x}",
+                    seq=packet.sequence,
+                    ack=packet.acknowledgement,
+                    op=f"{packet.opcode:#06x}" if packet.opcode is not None else None,
+                    what=describe_body(packet.body) or name or _FLAGS.get(packet.flags, "no body"),
+                    body=packet.body[:TIMELINE_BODY].hex(),
+                )
+        elif handle == MGMT_HANDLE:
+            entry.update(ch="mgmt", what=_MGMT.get(payload[:4].hex(), payload[:4].hex()))
+            with contextlib.suppress(ValueError, struct.error, IndexError):
+                _magic, channel, name = parse_mgmt(payload)
+                entry["what"] = f"{entry['what']} {name or ''} {channel:#06x}".replace("  ", " ")
+        elif payload[:1] == b"{":
+            entry.update(ch="json", what=describe_frame(handle, payload, media=False).split(" code=")[0])
+        else:
+            entry.update(ch="other", len=len(payload))
+        if len(self.frames) >= TIMELINE_FRAMES:
+            self.dropped += 1
+            return
+        self.frames.append(entry)
+
+    def report(self) -> dict:
+        """Return the timeline, for the diagnostics, a result file and the capture."""
+        return {
+            "kind": self.kind,
+            "at": self.at.isoformat(timespec="milliseconds"),
+            "note": self.note or None,
+            "frames": list(self.frames),
+            "frames_not_kept": self.dropped,
+            "media_streams": list(self.media.values()),
+        }
 
 
 class Capture:

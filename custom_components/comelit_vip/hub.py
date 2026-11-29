@@ -7,6 +7,7 @@ import contextlib
 import logging
 import math
 import secrets
+import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable, Coroutine, Iterable, Sequence
 from datetime import UTC, datetime, timedelta
@@ -20,7 +21,7 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from . import debug
-from .capture import DEFAULT_BUNDLE_HOURS, FLUSH_SECONDS, Capture, CaptureLogs, default_until
+from .capture import DEFAULT_BUNDLE_HOURS, FLUSH_SECONDS, Capture, CaptureLogs, WireTimeline, default_until
 from .const import (
     AUTH_FAILURES_BEFORE_REAUTH,
     BUS_EVENT,
@@ -90,6 +91,7 @@ from .const import (
     WATCHDOG_INTERVAL,
     reconnect_delay,
 )
+from .experiment import VERSION, ExperimentRun, list_runs
 from .viper import DeviceInfo, PanelConfig, RingEvent, VideoCall, ViperSession, async_discover
 from .viper.ctp import CAUSE_ANSWERED_ELSEWHERE, CAUSE_BUSY, TAG_ENTRANCE, TAG_FLOOR_CALL
 from .viper.models import Actuator, Door, find_pm_always_on
@@ -128,6 +130,9 @@ RING_SNAPSHOT_DELAY = 0.4  # the panel offers media 0.2 s after the INVITE
 # as busy within this time is that, and a frame on the old call puts off the next one.
 PREPARE_REPLIES_DELAY = 20.0  # after the start, when the text-to-speech engines are loaded
 TEARDOWN_WINDOW = 90.0
+TIMELINES = 8
+# The panel's last frames on a call come after we count it as over; its timeline stays open this long.
+TIMELINE_TAIL = 15.0
 LATE_FRAME_COOLDOWN = 5.0
 # A call refused as busy right after our own is tried again after these seconds, inside the switch-on.
 BUSY_RETRY = (2.0, 4.0)
@@ -279,7 +284,19 @@ class ComelitVipHub:
         self._panel_closed = False  # the panel has closed its side of our last call
         # The long debug capture. What is stored of it: the days it was started with, and when it stops.
         self.capture = Capture(Path(hass.config.path(DOMAIN)) / "capture", [token])
-        self.capture.meta = lambda: {"our": self.session.source, "mode": self.mode}
+        self.capture.meta = lambda: {"our": self.session.source, "mode": self.mode, "version": VERSION}
+        # The frames of the last calls and rings, each from its start: what the diagnostics show of the wire.
+        self.timelines: deque[WireTimeline] = deque(maxlen=TIMELINES)
+        self._timeline: WireTimeline | None = None
+        # Switches for calls of our own, from the options; and those of the next call alone, from a timing experiment.
+        self.experiment: dict = {}
+        self._experiment_once: dict | None = None
+        self.experiment_run: ExperimentRun | None = None
+        self.last_experiment: dict | None = None  # the last run since the start: where its file is, and its summary
+        self.experiment_folder = Path(hass.config.path(DOMAIN)) / "experiments"
+        # The pause after a call of our own: when we released the last one, and when the panel closed its side.
+        self._released_at: float | None = None
+        self._panel_closed_at: float | None = None
         self.capture_days = 0
         self.capture_bundle_hours = DEFAULT_BUNDLE_HOURS
         self._capture_run: dict = {"days": 0, "until": None}
@@ -515,6 +532,7 @@ class ComelitVipHub:
                 relay.guard.on_trip = self._on_guard_trip
                 relay.guard_exempt = lambda target: self._ring_for(target) is not None
                 relay.busy_forgiven = self._forgive_busy
+                relay.on_client_gone = lambda client: self.capture.note("rtsp", **client)
                 self.relay = relay
         self._supervisor = asyncio.create_task(self._supervise(), name="comelit_vip.link")
 
@@ -538,6 +556,9 @@ class ComelitVipHub:
         if self._live_timer is not None:
             self._live_timer.cancel()
             self._live_timer = None
+        if self.experiment_run is not None:
+            self.experiment_run.stop = "Home Assistant is stopping"
+        self._timeline_close(self._timeline)
         supervisor, self._supervisor = self._supervisor, None
         if supervisor is not None:
             await end_task(supervisor)
@@ -1012,6 +1033,13 @@ class ComelitVipHub:
         }
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
+        if entrance:
+            self._timeline_start("ring", f"ring id {self.ring_id}")
+            if self._timeline is not None:
+                # The INVITE came before anybody knew of a ring: put in from what the session kept of it.
+                self._timeline.frames.append(
+                    {"ms": 0, "dir": "rx", "ch": "ctpp", "op": "0x0001", "what": "invite", "body": event.body[:48].hex()}
+                )
         if entrance and self.prearm_ring:
             self._spawn(self._prearm(event), "comelit_vip.prearm")
         if self._live is not None and self.relay is not None:
@@ -1089,6 +1117,8 @@ class ComelitVipHub:
         data = {"type": EVENT_CALL_ENDED, **base, "answered": answered, "duration": duration}
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
+        if self._timeline is not None and self._timeline.kind == "ring":
+            self._timeline_end()
         target = self._captures_owed.pop(event.connection, None)
         if target is None:
             return
@@ -1332,6 +1362,10 @@ class ComelitVipHub:
             "live_transcript": self.transcript.report(),
             "latency": self.latency_report(),
             "debug_capture": self.capture.report(),
+            # Every frame of the last calls and rings, in ms from the start of each. No sound, no picture.
+            "wire_timelines": [timeline.report() for timeline in self.timelines],
+            # What the clients of the relay did and when: go2rtc, ffmpeg, a card.
+            "rtsp_clients": self.relay.clients_report() if self.relay is not None else {},
             # Traffic nothing here asked for, by kind, without addresses. Frames on calls we had released, too.
             "unsolicited": {
                 "counts": dict(self.session.unsolicited_counts),
@@ -1430,7 +1464,7 @@ class ComelitVipHub:
         if wanted and not capture.active:
             await self.hass.async_add_executor_job(capture.measure)
             capture.active = True
-            self.session.tap = capture.frame
+            self._set_tap()
             # ponytail: the log handler is one for the process; a second intercom would share the first one's capture.
             debug.capture_logs(CaptureLogs(capture, debug.ROOT, debug.wanted_level))
             self._capture_task = self._spawn(self._capture_loop(), "comelit_vip.capture")
@@ -1448,8 +1482,111 @@ class ComelitVipHub:
 
     def _capture_stop(self) -> None:
         self.capture.active = False
-        self.session.tap = None
+        self._set_tap()
         debug.capture_logs(None)
+
+    # ------------------------------------------------------------------ the wire timeline of a call
+    def _tap(self, direction: str, handle: int, payload: bytes, media: bool, ctpp: bool) -> None:
+        """Take one frame, in or out, for the capture and for the timeline of the call that is up."""
+        self.capture.frame(direction, handle, payload, media, ctpp)
+        timeline = self._timeline
+        if timeline is None:
+            return
+        if timeline.until is not None and time.monotonic() > timeline.until:
+            self._timeline_close(timeline)  # the call was over a while ago; this frame is not its any more
+        else:
+            timeline.frame(direction, handle, payload, media, ctpp)
+
+    def _set_tap(self) -> None:
+        """Look at the frames only while something wants them."""
+        self.session.tap = self._tap if self.capture.active or self._timeline is not None else None
+
+    def _timeline_start(self, kind: str, note: str = "") -> None:
+        """Start the timeline of a call or a ring. The one before it is closed."""
+        self._timeline_close(self._timeline)
+        if self._stopping:
+            return
+        self._timeline = WireTimeline(kind)
+        self._timeline.note = note
+        self.timelines.append(self._timeline)
+        self._set_tap()
+
+    def _timeline_end(self) -> None:
+        """Close the timeline a little later: the panel's last frames on the call come after we count it as over."""
+        if self._timeline is not None and self._timeline.until is None:
+            self._timeline.until = time.monotonic() + (0 if self._stopping else TIMELINE_TAIL)
+
+    def _timeline_close(self, timeline: WireTimeline | None) -> None:
+        if timeline is None or timeline is not self._timeline:
+            return
+        self._timeline = None
+        self._set_tap()
+        self.capture.note("timeline", **timeline.report())
+
+    # ------------------------------------------------------------------ timing experiments
+    async def async_run_experiment(self, variants: list[dict], *, wait: bool = False, **settings: Any) -> dict:
+        """Start a timing experiment: live views placed one after another, each as one of ``variants``.
+
+        Raises ViperError, in words, if it may not start now. Returns at
+        once with where the result will be, unless ``wait`` is set.
+        """
+        if self.experiment_run is not None:
+            raise ViperError(f"the timing experiment {self.experiment_run.run_id} is still running")
+        if self._live is not None or (self.relay is not None and self.relay.serving is not None):
+            raise ViperError("a live view is up; a timing experiment starts from an idle intercom")
+        await self._ensure_link()
+        self._check_self_activation()
+        try:
+            run = ExperimentRun(self, variants, **settings)
+        except ValueError as err:
+            raise ViperError(str(err)) from err
+        if (refusal := run.refusal()) is not None:
+            raise ViperError(f"no timing experiment now: {refusal}")
+        self.experiment_run = run
+        _MEDIA.info("timing experiment %s: %d variant(s), %d call(s) each", run.run_id, len(variants), run.calls)
+        task = self._spawn(run.run(), "comelit_vip.experiment")
+        if wait:
+            return await task
+        return {"run_id": run.run_id, "file": str(run.path), "calls_planned": len(variants) * run.calls}
+
+    async def async_stop_experiment(self) -> dict:
+        """End the timing experiment that is running before its next call, and the call that is up."""
+        run = self.experiment_run
+        if run is None:
+            return {"stopped": False}
+        run.stop = "stopped by request"
+        if self._live is not None:
+            self._live["reason"] = "the timing experiment was stopped"
+            await self.async_live_view_off()
+        return {"stopped": True, "run_id": run.run_id}
+
+    def last_live_report(self) -> dict:
+        """Return the figures of the last call of our own, the latencies, and the last timing experiment, for a sensor."""
+        entry = dict(self.live_log[-1]) if self.live_log else {}
+        debug = entry.pop("debug", None) or {}
+        sound = {key: value for key, value in (debug.get("audio_start") or {}).items() if key != "frames"}
+        run = self.experiment_run
+        return {
+            **entry,
+            "audio_start": sound or None,
+            "video_rate": debug.get("video_rate"),
+            "key_frames": debug.get("key_frames"),
+            "switches": debug.get("experiment"),
+            "latency": {key: value for key, value in self.latency_report().items() if key != "last_ring"},
+            "experiment_running": run.run_id if run is not None else None,
+            "last_experiment": self.last_experiment,
+        }
+
+    async def experiments_report(self) -> dict:
+        """Return the run in progress and the last ones on disk, for the diagnostics."""
+        run = self.experiment_run
+        return {
+            "switches_from_the_options": dict(self.experiment),
+            "running": None
+            if run is None
+            else {"run_id": run.run_id, "calls_placed": len(run.results), "file": str(run.path)},
+            "last_runs": await self.hass.async_add_executor_job(list_runs, self.experiment_folder),
+        }
 
     async def _capture_flush(self) -> None:
         """Write what was collected. Tell the sensor when the size or the state moved."""
@@ -1513,6 +1650,7 @@ class ComelitVipHub:
             return
         if closed and not self._panel_closed:
             self._panel_closed = True
+            self._panel_closed_at = loop.time()
             if 0 < self.call_cooldown_min < self._cooldown_until - loop.time():
                 self.cooldown_ended_by = "the panel closed the call"
                 debug.logger("bus_guard").debug(
@@ -2499,10 +2637,27 @@ class ComelitVipHub:
         if self.session.calls_active:
             raise RelayClosedError("a call is in progress")
         now = datetime.now(UTC)
+        # What an experiment changes about this call; nothing, unless the options or a run say so.
+        variant = {**self.experiment, **(self._experiment_once or {})}
+        sound = variant.get("sound", self._armed_sound)
+        request = self._video_request()
+        request.update({key: variant[key] for key in ("fps", "bitrate", "key_seconds") if key in variant})
+        self._timeline_start("live_view", f"started by {by}" + (f", variant {variant['label']}" if "label" in variant else ""))
         self._live = {
             "target": target,
             "by": by,
             "started": loop.time(),
+            "variant": variant.get("label"),
+            # How long after the last call this one was tried: what the pause after a call has to cover.
+            "after_last_call": None
+            if self._released_at is None
+            else {
+                "since_our_release_ms": round((loop.time() - self._released_at) * 1000),
+                "since_panel_closed_ms": None
+                if self._panel_closed_at is None or self._panel_closed_at < self._released_at
+                else round((loop.time() - self._panel_closed_at) * 1000),
+                "pause_rested_on": self.cooldown_ended_by or None,
+            },
             "at": now,
             # One call is never longer than the bus guard still allows in this minute.
             "cap": self.relay.guard.remaining(loop.time()) if self.relay else 0.0,
@@ -2512,11 +2667,11 @@ class ComelitVipHub:
         }
         self._live_schedule()
         self._notify("live", {})
-        if self._armed_sound:
+        if sound:
             self.transcript.begin(f"live-{now:%Y%m%d-%H%M%S}", "live_view")
         _MEDIA.info("calling the entrance %s, started by %s, for at most %.0f s", target, by, self._live_limit())
         for wait in (*BUSY_RETRY, None):
-            call = VideoCall(self.session, target, logger=_MEDIA, sound=self._armed_sound, **self._video_request())
+            call = VideoCall(self.session, target, logger=_MEDIA, sound=sound, experiment=variant, **request)
             call.on_audio = self._on_call_audio
             self.last_call = call
             try:
@@ -2626,6 +2781,8 @@ class ComelitVipHub:
         if call is not None and call.opened:
             self._teardown_until = asyncio.get_running_loop().time() + TEARDOWN_WINDOW
             self._panel_closed = False
+            self._released_at = asyncio.get_running_loop().time()
+        self._timeline_end()
         self._start_cooldown()
         self._notify("live", {})
         if self.transcript.call_type == "live_view":
@@ -2652,6 +2809,12 @@ class ComelitVipHub:
                 # How often the sound was asked for again before it came.
                 "audio_nudges": call.audio_nudges if call is not None else 0,
                 "talk_back_frames_sent": call.talk_sent if call is not None else 0,
+                "variant": live.get("variant"),
+                # Whether the panel took this call, and how long after the one before it was tried.
+                "accepted": bool(call is not None and call.opened),
+                "after_last_call": live.get("after_last_call"),
+                # How the sound started, the video rate before and with it, what each video request brought.
+                "debug": call.debug_report(live["started"]) if call is not None else {},
             }
         )
         self.capture.note("call", **self.live_log[-1])

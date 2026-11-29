@@ -123,6 +123,8 @@ class FakePanel:
         self.ring_on_register: bytes | None = None
         # What the client asked for, in order.
         self.log: list[str] = []
+        # Every step of a call the client placed, in the order it came: for the order of its frames.
+        self.wire: list[str] = []
         self.channels: dict[int, str] = {}
         self.ctpp_handle: int | None = None
         self.registrations = 0
@@ -312,6 +314,7 @@ class FakePanel:
             magic, channel, name = parse_mgmt(payload)
             if magic == OPEN_MAGIC:
                 self.channels[channel] = name or ""
+                self.wire.append(f"open {name}")
                 if name == "CTPP":
                     self.ctpp_handle = channel
                 if name == "RTPC":
@@ -331,6 +334,8 @@ class FakePanel:
             await self._on_ctp(payload)
             return
         if self.tx_handle is not None and handle == self.tx_handle:
+            if not self.talk_frames:
+                self.wire.append("talk")
             self.talk_frames.append(payload)
             return
         if payload[:1] == b"{":
@@ -486,6 +491,16 @@ class FakePanel:
     async def _on_call(self, packet, size: int = 0) -> None:
         """Play the panel's half of an outgoing video call, answering on the peer of the client's connection."""
         answer = peer_connection_id(packet.connection)
+        request = parse_media_request(packet.body)
+        self.wire.append(
+            {OP_INVITE: "invite", OP_CAPABILITIES: f"capabilities {packet.body.hex()}", OP_SETUP_ACK: "answer"}.get(
+                packet.opcode
+            )
+            or (f"voice {packet.body[12]}" if packet.opcode == OP_VOICE_STATUS else None)
+            or {MEDIUM_AUDIO: "audio", MEDIUM_VIDEO: "video", MEDIUM_AUDIO | MEDIUM_STOP: "audio stop"}.get(
+                request[0] if request else -1, f"opcode {packet.opcode}"
+            )
+        )
         if packet.opcode == OP_INVITE:
             self.calls += 1
             if self.refuse_call_cause is not None:

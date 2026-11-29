@@ -11,6 +11,7 @@ from fake_panel import ENTRANCE, until
 from homeassistant.core import Context, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
+from options_form import grouped
 from test_speak import UNIQUE_ID, _fake_pipeline, _feed, _opening, _ringing, entry, panel  # noqa: F401
 
 from custom_components.comelit_vip.const import BUS_EVENT, CONF_RTSP_PORT, CONF_SPEAKER_ID_URL, DOMAIN
@@ -274,10 +275,10 @@ async def test_options_refuse_a_service_outside_the_house(hass, entry):  # noqa:
     result = await hass.config_entries.options.async_init(entry.entry_id)
 
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_SPEAKER_ID_URL: "https://voice.example.com", CONF_RTSP_PORT: 18999}
+        result["flow_id"], grouped({CONF_SPEAKER_ID_URL: "https://voice.example.com", CONF_RTSP_PORT: 18999})
     )
 
-    assert result["errors"] == {CONF_SPEAKER_ID_URL: "not_local"}
+    assert result["errors"] == {"base": "not_local"}
 
 
 # ------------------------------------------------------------- ring actions
