@@ -87,6 +87,7 @@ async def test_busy_right_after_our_own_call_is_no_strike(hass, on, panel):  # n
 
     assert hub.relay.guard.trips == 0
     assert hub.cooldown_ends is not None  # and it waits again
+    assert panel.call_releases == [0], "the refusal is answered with a FIN, not with a release of our own"
 
     # Long after any call of ours, busy is somebody else's call: that counts.
     hub._teardown_until = hub._cooldown_until = 0.0

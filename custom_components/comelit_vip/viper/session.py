@@ -604,6 +604,8 @@ class ViperSession:
 
     async def _answer_late(self, conn: CtpConnection, packet: CtpPacket) -> None:
         """Answer a frame on a call we released: acknowledge data, and close when the panel does."""
+        if not packet.body and not packet.is_fin:
+            return  # the panel's acknowledgement of our release: nothing to answer
         self.late_frames += 1
         self.log.debug(
             "frame on the released call %s: %s", conn.peer_id.hex(), describe_body(packet.body) or f"flags {packet.flags:#04x}"

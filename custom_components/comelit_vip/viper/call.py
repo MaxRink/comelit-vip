@@ -51,7 +51,7 @@ from .ctp import (
 )
 from .h264 import VideoGate
 from .rtp import RtpPacket, build_rtp_packet, parse_rtp_packet
-from .session import CtpConnection, ViperError, ViperSession, ViperTimeoutError
+from .session import CtpConnection, ViperError, ViperRefusedError, ViperSession, ViperTimeoutError
 from .tasks import end_task
 
 _LOGGER = logging.getLogger(__name__)
@@ -237,7 +237,12 @@ class VideoCall:
                 await self._request_video()
             self.opened = True
             self._start_tasks(self._watch_release())
-        except BaseException:
+        except BaseException as err:
+            if isinstance(err, ViperRefusedError):
+                # The panel ended it, for instance as busy: that is answered with a FIN, not with a release of our own.
+                self.released = True
+                self.release_cause = err.cause
+                self.end_reason = f"the panel refused the call (cause {err.cause})"
             await self.close()
             raise
 
