@@ -1129,8 +1129,10 @@ class ComelitVipHub:
         self._notify("trace", {})
 
     @callback
-    def _trace_expired(self, _now: datetime) -> None:
-        self._trace_timer = None
+    def _trace_expired(self, _now: datetime | None) -> None:
+        if self._trace_timer is not None:
+            self._trace_timer()
+            self._trace_timer = None
         self.trace.stop()
         self.trace_until = None
         _LINK.info("protocol trace off: its time is up")
