@@ -16,7 +16,8 @@ domain is still `comelit_vip`, so an existing entry keeps working. See the
 guide to [two-way talk](docs/two-way-talk.md), the
 [architecture](docs/architecture.md) with state and sequence diagrams of every
 flow, the upgrade notes for [0.3.0](docs/upgrade-0.3.0.md) and
-[0.3.1](docs/upgrade-0.3.1.md) and [0.3.2](docs/upgrade-0.3.2.md), and the
+[0.3.1](docs/upgrade-0.3.1.md), [0.3.2](docs/upgrade-0.3.2.md) and
+[0.3.3](docs/upgrade-0.3.3.md), and the
 [live test plan](docs/live-test-plan.md). The additions were tested against a
 fake panel, not yet against a real one.
 
@@ -304,6 +305,11 @@ your access point reports that the monitor joined the Wi-Fi.
 | Preview on ring | on | Join a ring from an entrance without answering; keep its first picture. Also replies to the ring at once, which makes a door press quicker. |
 | Preview clip | 5 s | Length of the clip of a ring, 0 to 30. 0: picture only. |
 | Longest conversation of the satellite | 60 s | 10 to 85. |
+| Live transcript of what the visitor says | off | See [Live transcript](#live-transcript). |
+| Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. |
+| Allow an engine that is not local | off | Without it a cloud engine is refused. |
+| Pause that ends an utterance | 500 ms | 300 to 1500. |
+| Interim text | on | Transcribes a long utterance again every 1.5 s. |
 | Keep transcripts | off | Save the satellite's conversations as text. |
 | Days to keep transcripts | 30 | |
 | Speaker identification service | empty | Experimental. A local address only. |
@@ -480,6 +486,67 @@ the options; an address outside the local network is refused.
 
 A voice print is biometric data (GDPR Art. 9). Enroll only people who agreed.
 You are responsible for their consent and for informing visitors.
+
+### Live transcript
+
+Off by default. With the option **Live transcript of what the visitor says**
+on, whatever a visitor says while a call has its sound open is turned into
+text: an answered ring, a live view with sound, a conversation of the
+responder.
+
+- `sensor.*_live_transcript`: the latest utterance. Attributes: `turns`, a
+  list of `{t, who, text}` with `who` being `visitor` or `wir`; `partial`,
+  the text of an utterance that is still being spoken; `call_id`; `active`.
+- `sensor.*_last_transcript`: the last call that had a transcript, with its
+  `turns`, and `recent`, a line for each of the ten calls before it.
+- Bus event `comelit_vip_event` with `type: transcript_segment` for every turn.
+- What Home Assistant says, quick replies and announcements, is added as
+  `wir` from the known text. Only the visitor's side goes to the engine.
+- The transcripts of the last 50 calls are kept with the history, for the
+  days set in **Days to keep transcripts**. `comelit_vip.delete_transcripts`
+  and `comelit_vip.clear_history` delete them.
+- A card for the dashboard is at the end of
+  [`docs/intercom-view.yaml`](docs/intercom-view.yaml).
+
+**How it is made fast.** The entrance's sound is decoded and doubled to 16 kHz
+in one step on the event loop. A small energy detector finds where an
+utterance starts and ends; a pause of 500 ms ends it (option, 300 to 1500).
+The sound is streamed to the engine while it is still being spoken, with
+200 ms from before the first word, so that after the pause only the engine's
+own time is left. The engine is woken with a moment of silence when a ring or
+a live view starts. An utterance is cut after 10 seconds. The diagnostics
+give the time from the end of speech to the text, as p50 and p95, under
+`history.live_transcript`; against the test engine the integration adds less
+than 50 ms.
+
+**Interim text.** Home Assistant's speech-to-text interface returns one result
+per utterance and has no partial results. So an utterance that goes on is
+transcribed again every second and a half, and that text is shown as
+`partial` until the final one replaces it. This costs the engine extra work
+and can be turned off.
+
+**Which engine.** A local one. The integration uses the engine of the
+entrance's Assist pipeline, or the one chosen in the options. An engine that
+is not known to run locally is refused unless you tick the box that allows
+it. The sound is telephone sound, 8 kHz, doubled.
+
+- Fastest for whole utterances: a Wyoming server with Parakeet TDT, which
+  transcribes a five second utterance in about half a second on modest
+  hardware. With a 500 ms pause that is text about one second after the
+  visitor stops.
+- Whisper models also cope with telephone sound, and are slower. Use a small
+  or distilled model.
+- Real partial text needs an engine that streams, such as a sherpa-onnx
+  streaming zipformer, and an interface that passes partial results on. Home
+  Assistant's does not yet, so such an engine would not show text sooner here.
+
+**Privacy.** This turns the speech of people at a shared entrance into text
+and keeps it. That is personal data. You are responsible for telling visitors
+and for a reason to do it at all. The text is never written to a log; logs
+and diagnostics hold lengths and times only. The sensors' `turns` and
+`partial` are kept out of Home Assistant's recorder, but the sensor's state,
+the latest utterance, is recorded like any state: exclude the two sensors in
+the recorder if you do not want that.
 
 ### Kit mode, bus-friendly
 
@@ -708,7 +775,8 @@ The last 50 calls, the last 20 door presses, the times of the last ring and
 the last missed call, the timings of the last ring and the last picture of
 each entrance are kept in Home Assistant's storage. After a restart the
 sensors, the list of recent calls and the camera's still are there at once.
-No sound and nothing anybody said is kept there. The action
+No sound is kept there, and nothing anybody said unless the live transcript
+is on. The action
 `comelit_vip.clear_history` forgets it.
 
 ## Debugging

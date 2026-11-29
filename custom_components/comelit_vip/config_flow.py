@@ -13,6 +13,8 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -29,6 +31,7 @@ from .const import (
     CONF_CONVERSATION_SECONDS,
     CONF_EXPOSE_STREAM,
     CONF_KEEPALIVE_INTERVAL,
+    CONF_LIVE_TRANSCRIPT,
     CONF_LIVE_VIEW,
     CONF_LIVE_VIEW_SECONDS,
     CONF_LIVE_VIEW_SOUND,
@@ -52,7 +55,11 @@ from .const import (
     CONF_TOKEN,
     CONF_TRACE_FILE,
     CONF_TRACE_MINUTES,
+    CONF_TRANSCRIPT_CLOUD_OK,
     CONF_TRANSCRIPT_DAYS,
+    CONF_TRANSCRIPT_INTERIM,
+    CONF_TRANSCRIPT_STT,
+    CONF_TRANSCRIPT_VAD_MS,
     CONF_TRANSCRIPTS,
     CONF_USER_SLOT,
     CONF_VIDEO_HD,
@@ -68,6 +75,7 @@ from .const import (
     DEFAULT_TALK_GAIN,
     DEFAULT_TRACE_MINUTES,
     DEFAULT_TRANSCRIPT_DAYS,
+    DEFAULT_TRANSCRIPT_VAD_MS,
     DEFAULT_WEB_PASSWORD,
     DEFAULT_WEB_PORT,
     DOMAIN,
@@ -91,6 +99,7 @@ from .const import (
 from .debug import DEFAULT_LEVEL, SUBSYSTEMS
 from .hub import default_record_path
 from .speaker_id import require_local
+from .transcript import is_local
 from .viper import PanelUser, PanelWebClient, ViperSession, async_discover
 from .viper.session import ViperAuthError, ViperError
 from .viper.web import PanelWebAuthError, PanelWebError
@@ -275,6 +284,14 @@ class ComelitVipOptionsFlow(OptionsFlow):
             # The level has a select entity of its own; keep what it set.
             user_input[CONF_LOG_LEVEL] = self.config_entry.options.get(CONF_LOG_LEVEL, DEFAULT_LEVEL)
             user_input[CONF_TRANSCRIPT_DAYS] = int(user_input[CONF_TRANSCRIPT_DAYS])
+            user_input[CONF_TRANSCRIPT_VAD_MS] = int(user_input[CONF_TRANSCRIPT_VAD_MS])
+            engine = user_input.get(CONF_TRANSCRIPT_STT)
+            wanted = user_input.get(CONF_LIVE_TRANSCRIPT) and engine and not user_input.get(CONF_TRANSCRIPT_CLOUD_OK)
+            if wanted and not is_local(self.hass, engine):
+                # Visitors' speech goes nowhere outside the house without an explicit yes.
+                return self.async_show_form(
+                    step_id="init", data_schema=self._schema(user_input), errors={CONF_TRANSCRIPT_STT: "stt_not_local"}
+                )
             if url := (user_input.get(CONF_SPEAKER_ID_URL) or "").strip():
                 try:
                     require_local(url)
@@ -337,6 +354,19 @@ class ComelitVipOptionsFlow(OptionsFlow):
                     NumberSelectorConfig(min=1, max=240, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min")
                 ),
                 vol.Optional(CONF_TRACE_FILE, default=options.get(CONF_TRACE_FILE, False)): BooleanSelector(),
+                vol.Optional(CONF_LIVE_TRANSCRIPT, default=options.get(CONF_LIVE_TRANSCRIPT, False)): BooleanSelector(),
+                vol.Optional(
+                    CONF_TRANSCRIPT_STT, description={"suggested_value": options.get(CONF_TRANSCRIPT_STT)}
+                ): EntitySelector(EntitySelectorConfig(domain="stt")),
+                vol.Optional(
+                    CONF_TRANSCRIPT_CLOUD_OK, default=options.get(CONF_TRANSCRIPT_CLOUD_OK, False)
+                ): BooleanSelector(),
+                vol.Optional(
+                    CONF_TRANSCRIPT_VAD_MS, default=options.get(CONF_TRANSCRIPT_VAD_MS, DEFAULT_TRANSCRIPT_VAD_MS)
+                ): NumberSelector(
+                    NumberSelectorConfig(min=300, max=1500, step=50, mode=NumberSelectorMode.SLIDER, unit_of_measurement="ms")
+                ),
+                vol.Optional(CONF_TRANSCRIPT_INTERIM, default=options.get(CONF_TRANSCRIPT_INTERIM, True)): BooleanSelector(),
                 vol.Optional(CONF_TRANSCRIPTS, default=options.get(CONF_TRANSCRIPTS, False)): BooleanSelector(),
                 vol.Optional(
                     CONF_TRANSCRIPT_DAYS, default=options.get(CONF_TRANSCRIPT_DAYS, DEFAULT_TRANSCRIPT_DAYS)

@@ -22,6 +22,7 @@ from .const import (
     CONF_CONVERSATION_SECONDS,
     CONF_EXPOSE_STREAM,
     CONF_KEEPALIVE_INTERVAL,
+    CONF_LIVE_TRANSCRIPT,
     CONF_LIVE_VIEW,
     CONF_LIVE_VIEW_SECONDS,
     CONF_LIVE_VIEW_SOUND,
@@ -46,7 +47,11 @@ from .const import (
     CONF_TOKEN,
     CONF_TRACE_FILE,
     CONF_TRACE_MINUTES,
+    CONF_TRANSCRIPT_CLOUD_OK,
     CONF_TRANSCRIPT_DAYS,
+    CONF_TRANSCRIPT_INTERIM,
+    CONF_TRANSCRIPT_STT,
+    CONF_TRANSCRIPT_VAD_MS,
     CONF_TRANSCRIPTS,
     CONF_VIDEO_HD,
     CONF_WEB_PORT,
@@ -61,6 +66,7 @@ from .const import (
     DEFAULT_TALK_GAIN,
     DEFAULT_TRACE_MINUTES,
     DEFAULT_TRANSCRIPT_DAYS,
+    DEFAULT_TRANSCRIPT_VAD_MS,
     DEFAULT_WEB_PORT,
     DOMAIN,
     GRAB_MAX_SECONDS,
@@ -224,6 +230,13 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     hub.trace_to_file = entry.options.get(CONF_TRACE_FILE, False)
     hub.transcripts = entry.options.get(CONF_TRANSCRIPTS, False)
     hub.transcript_days = int(entry.options.get(CONF_TRANSCRIPT_DAYS, DEFAULT_TRANSCRIPT_DAYS))
+    live = hub.transcript
+    live.enabled = entry.options.get(CONF_LIVE_TRANSCRIPT, False)
+    live.engine_id = entry.options.get(CONF_TRANSCRIPT_STT) or None
+    live.cloud_ok = entry.options.get(CONF_TRANSCRIPT_CLOUD_OK, False)
+    live.interim = entry.options.get(CONF_TRANSCRIPT_INTERIM, True)
+    live.vad_ms = int(entry.options.get(CONF_TRANSCRIPT_VAD_MS, DEFAULT_TRANSCRIPT_VAD_MS))
+    live.keep_days = hub.transcript_days
     url = (entry.options.get(CONF_SPEAKER_ID_URL) or "").strip()
     try:
         hub.speaker_id = HttpSpeakerId(async_get_clientsession(hub.hass), url) if url else None

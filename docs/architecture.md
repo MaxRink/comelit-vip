@@ -291,6 +291,29 @@ stateDiagram-v2
     Refused --> [*]
 ```
 
+## 8. Live transcript
+
+Logger `satellite`, lengths and times only. `transcript.py`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Off
+    Off --> Idle: option on, engine local or allowed
+    Idle --> CallOpen: ring or live view with sound starts, engine woken with silence
+    CallOpen --> Listening: sound frames arrive, noise level followed
+    Listening --> Speaking: a frame louder than the noise, stream to the engine opened with 200 ms of pre-roll
+    Speaking --> Speaking: frame streamed as it arrives
+    Speaking --> Speaking: every 1.5 s an interim transcription, attribute partial
+    Speaking --> Finishing: pause of 500 ms, or 10 s reached
+    Finishing --> Listening: engine answers, turn added, event transcript_segment
+    Listening --> Listening: we say something, turn wir added from the known text
+    CallOpen --> Paused: the satellite converses, its pipeline hands over the visitor's text
+    Paused --> Listening: conversation over
+    Listening --> Kept: call ends
+    Speaking --> Kept: call ends, the open utterance is finished first
+    Kept --> Idle: turns stored with the history, last transcript sensor updated
+```
+
 ## Protocol exchanges
 
 Logger `viper.wire` for the frames. Every frame is
@@ -556,6 +579,8 @@ flowchart LR
         A2["something said"] --> H2["bus spoken"]
         A3["conversation over"] --> H3["bus conversation_transcript, switch responder_mode attributes"]
         A4["voice compared"] --> H4["bus speaker_identified"]
+        A6["utterance transcribed, or something said"] --> H6["sensor live_transcript, bus transcript_segment"]
+        A7["call with a transcript over"] --> H7["sensor last_transcript"]
         A5["satellite state"] --> H5["assist_satellite entity idle, listening, processing, responding"]
     end
 ```

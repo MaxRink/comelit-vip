@@ -217,3 +217,17 @@ With a second person at the entrance and you next to the wall monitor.
    still show the ring.
 2. Move the volume slider to 150 % and to 50 % and press a quick reply each
    time during a ring or a live view.
+
+## 12. New in 0.3.3: live transcript
+
+1. Option on, local engine chosen. Live view on, somebody speaks two short
+   sentences with a pause between them. Two visitor turns appear, each about
+   a second after its sentence.
+2. One long sentence of five seconds or more: interim text shows in italics
+   and is replaced by the final text.
+3. Background noise only, a car, the door: no turns, or note what appears.
+   The detector is a simple energy one.
+4. A quick reply appears as "Wir".
+5. After the call: last transcript. After a restart: still there.
+6. Diagnostics, `history.live_transcript`: send `end_of_speech_to_text_ms`
+   and `sound_to_interim_text_ms`.

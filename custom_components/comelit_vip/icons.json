@@ -54,6 +54,12 @@
       },
       "live_until": {
         "default": "mdi:timer-sand"
+      },
+      "live_transcript": {
+        "default": "mdi:text-box-outline"
+      },
+      "last_transcript": {
+        "default": "mdi:text-box-check-outline"
       }
     },
     "binary_sensor": {

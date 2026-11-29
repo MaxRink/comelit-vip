@@ -50,6 +50,14 @@ CONF_LOG_SUBSYSTEMS: Final = "log_subsystems"
 CONF_TRACE_MINUTES: Final = "trace_minutes"
 CONF_TRACE_FILE: Final = "trace_file"
 DEFAULT_TRACE_MINUTES: Final = 30
+# A live transcript of what the visitor says. Opt-in.
+CONF_LIVE_TRANSCRIPT: Final = "live_transcript"
+CONF_TRANSCRIPT_STT: Final = "transcript_stt"
+CONF_TRANSCRIPT_VAD_MS: Final = "transcript_vad_ms"
+CONF_TRANSCRIPT_INTERIM: Final = "transcript_interim"
+CONF_TRANSCRIPT_CLOUD_OK: Final = "transcript_cloud_ok"
+DEFAULT_TRANSCRIPT_VAD_MS: Final = 500
+EVENT_TRANSCRIPT_SEGMENT: Final = "transcript_segment"
 CONF_TRANSCRIPTS: Final = "transcripts"
 CONF_TRANSCRIPT_DAYS: Final = "transcript_days"
 DEFAULT_TRANSCRIPT_DAYS: Final = 30

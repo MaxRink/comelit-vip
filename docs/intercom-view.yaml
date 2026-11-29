@@ -94,3 +94,30 @@
                 perform_action: comelit_vip.quick_reply
                 data:
                   reply: 3
+        # The live transcript of the call that is up, or the last call's when
+        # none is. Needs the option "Live transcript of what the visitor says".
+        - type: markdown
+          title: Transkript
+          content: >-
+            {% set live = 'sensor.comelit_intercom_live_transcript' %}
+            {% set last = 'sensor.comelit_intercom_last_transcript' %}
+            {% set active = state_attr(live, 'active') %}
+            {% set src = live if active else last %}
+            {% set turns = state_attr(src, 'turns') or [] %}
+            {% if active %}**Gespräch läuft**{% elif turns %}**Letztes Gespräch**
+            {{ (state_attr(last, 'at') | as_datetime | as_local).strftime('%d.%m. %H:%M') if state_attr(last, 'at') else '' }}{% else %}Noch kein Transkript.{% endif %}
+
+            {% for turn in turns %}
+            `{{ (turn.t | as_datetime | as_local).strftime('%H:%M:%S') }}`
+            **{{ 'Besuch' if turn.who == 'visitor' else 'Wir' }}:** {{ turn.text }}
+
+            {% endfor %}
+            {% if active and state_attr(live, 'partial') %}*… {{ state_attr(live, 'partial') }}*{% endif %}
+
+            {% set recent = state_attr(last, 'recent') or [] %}
+            {% if recent %}**Frühere Gespräche**
+
+            {% for call in recent %}
+            - {{ (call.at | as_datetime | as_local).strftime('%d.%m. %H:%M') if call.at else '' }}
+            ({{ call.turns }}): {{ call.preview }}
+            {% endfor %}{% endif %}

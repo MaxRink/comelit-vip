@@ -109,7 +109,7 @@ is the one to use for reliable events.
 | Visitor classification from the picture | added | In the responder blueprint, through an AI task. |
 | Transcripts | added | Opt-in. Satellite conversations only. |
 | Speaker identification | added, experimental | Opt-in, local service only. |
-| Transcribing calls a person takes | not implemented | There is no speech-to-text on those. |
+| Live transcript of the visitor | added | Opt-in. Any call with its sound open, through a local speech-to-text engine. |
 | Notification with picture, clip and single-use buttons | added | Blueprint. |
 | Log level, protocol trace, debug bundle | added | From the UI. |
 

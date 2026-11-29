@@ -30,6 +30,8 @@ async def async_setup_entry(
             ComelitVipTimestamp(hub, "last_ring"),
             ComelitVipTimestamp(hub, "last_missed"),
             ComelitVipTimestamp(hub, "live_until"),
+            ComelitVipLiveTranscript(hub),
+            ComelitVipLastTranscript(hub),
         ]
     )
 
@@ -110,3 +112,87 @@ class ComelitVipTimestamp(ComelitVipEntity, SensorEntity):
     def _handle_hub_event(self, kind: str, data: dict) -> None:
         if kind in ("event", "connection", "live"):
             self.async_write_ha_state()
+
+
+class _Transcript(ComelitVipEntity, SensorEntity):
+    """A transcript sensor. Its turns are kept out of the recorder: only its short state is recorded."""
+
+    _unrecorded_attributes = frozenset({"turns", "partial", "recent"})
+
+    @property
+    def available(self) -> bool:
+        """Return True: a transcript is read after the call, whatever the link does."""
+        return True
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind == "transcript":
+            self.async_write_ha_state()
+
+
+class ComelitVipLiveTranscript(_Transcript):
+    """What was said last in the call that is up, with all its turns."""
+
+    _attr_translation_key = "live_transcript"
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "live_transcript")
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the latest utterance of the call that is up."""
+        live = self.hub.transcript
+        return (live.latest[:255] or None) if live.call_id else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the turns of the call that is up, and the text of the utterance still being spoken."""
+        live = self.hub.transcript
+        active = bool(live.call_id)
+        return {
+            "active": active,
+            "call_id": live.call_id or None,
+            "call_type": live.call_type if active else None,
+            "partial": live.partial if active else "",
+            "turns": list(live.turns) if active else [],
+        }
+
+
+class ComelitVipLastTranscript(_Transcript):
+    """The transcript of the last call that had one, and short previews of the calls before."""
+
+    _attr_translation_key = "last_transcript"
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "last_transcript")
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the last thing said in the last call that was transcribed."""
+        history = self.hub.transcript.history
+        return history[-1]["turns"][-1]["text"][:255] if history and history[-1]["turns"] else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return that call's turns, and a line for each of the ten calls before it."""
+        history = list(self.hub.transcript.history)
+        last = history[-1] if history else {}
+        return {
+            "call_id": last.get("call_id"),
+            "at": last.get("at"),
+            "call_type": last.get("type"),
+            "turns": last.get("turns", []),
+            "recent": [
+                {
+                    "at": item.get("at"),
+                    "type": item.get("type"),
+                    "turns": len(item["turns"]),
+                    "preview": next((t["text"] for t in item["turns"] if t["who"] == "visitor"), item["turns"][0]["text"])[
+                        :80
+                    ],
+                }
+                for item in reversed(history[-11:-1])
+                if item.get("turns")
+            ],
+        }

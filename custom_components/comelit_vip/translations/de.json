@@ -66,6 +66,12 @@
       },
       "live_until": {
         "name": "Kamera live endet"
+      },
+      "live_transcript": {
+        "name": "Live-Transkript"
+      },
+      "last_transcript": {
+        "name": "Letztes Transkript"
       }
     },
     "event": {

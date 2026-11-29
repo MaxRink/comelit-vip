@@ -223,6 +223,9 @@ class ComelitVipHub:
         self._store: Store = Store(hass, 1, f"{DOMAIN}.{entry_id}.history")
         self.last_pictures: dict[str, dict] = {}
         self._gain_once: float | None = None
+        from .transcript import LiveTranscript
+
+        self.transcript = LiveTranscript(self)
         self.last_missed: datetime | None = None
         # Door presses: the ones in flight by target, and how the last ones went.
         self._opening: dict[str, asyncio.Task] = {}
@@ -311,6 +314,8 @@ class ComelitVipHub:
             "last_missed": self.last_missed.isoformat() if self.last_missed else None,
             "ring_timing": dict(self.ring_timing),
             "pictures": dict(self.last_pictures),
+            # Only there if the owner turned the live transcript on.
+            "transcripts": list(self.transcript.history),
         }
 
     @callback
@@ -327,6 +332,8 @@ class ComelitVipHub:
             self.last_ring = datetime.fromisoformat(data["last_ring"]) if data.get("last_ring") else None
             self.last_missed = datetime.fromisoformat(data["last_missed"]) if data.get("last_missed") else None
         self.last_pictures = {k: v for k, v in (data.get("pictures") or {}).items() if isinstance(v, dict)}
+        self.transcript.history.extend(item for item in data.get("transcripts") or [] if isinstance(item, dict))
+        self.transcript.prune()
         for target, picture in self.last_pictures.items():
             still = await self.hass.async_add_executor_job(_read_jpeg, Path(picture.get("snapshot") or "/nonexistent"))
             if still:
@@ -341,6 +348,7 @@ class ComelitVipHub:
         self.last_ring = self.last_missed = None
         self.ring_timing = {}
         self.last_pictures = {}
+        self.transcript.history.clear()
         self.snapshots.clear()
         self.snapshots_at.clear()
         await self._store.async_remove()
@@ -899,6 +907,7 @@ class ComelitVipHub:
             self._ring_gap = data["seconds_since_last_ring"]
             self._previous_ring_at = now
             self.ring_id = secrets.token_hex(4)
+            self.transcript.begin(self.ring_id, "ring")
             self._ring_actions_used.clear()
             self.visitor = {}
             data["ring_id"] = self.ring_id
@@ -1001,6 +1010,8 @@ class ComelitVipHub:
             "call from %s ended: cause %s, answered here %s, after %s s", event.origin or "?", cause, answered, duration
         )
         self._save_history()
+        if self.transcript.call_id and self.transcript.call_id == call.get("ring_id"):
+            self._spawn(self.transcript.finish(), "comelit_vip.transcript_end")
         data = {"type": EVENT_CALL_ENDED, **base, "answered": answered, "duration": duration}
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
@@ -1235,6 +1246,7 @@ class ComelitVipHub:
             "calls_of_our_own": self.live_report(),
             "bus_guard": self.guard_report(),
             "last_ring_timing": dict(self.ring_timing),
+            "live_transcript": self.transcript.report(),
             "satellite": {
                 "responder_mode": self.responder_mode,
                 "conversation_active": self.conversation_active,
@@ -1658,6 +1670,7 @@ class ComelitVipHub:
             "text": text,
         }
         self.last_said = result
+        self.transcript.add("wir", text)
         self._fire({"type": EVENT_SPOKEN, **result})
         return result
 
@@ -1733,7 +1746,10 @@ class ComelitVipHub:
         self._fire(event)
 
     async def async_delete_transcripts(self) -> int:
-        """Delete every stored transcript. Returns how many files went."""
+        """Delete every stored transcript, the live ones too. Returns how many files went."""
+        self.transcript.history.clear()
+        self._save_history()
+        self._notify("transcript", {})
         folder = Path(self.record_path) / TRANSCRIPT_DIRNAME
         return await self.hass.async_add_executor_job(_delete_tree, folder)
 
@@ -1833,6 +1849,7 @@ class ComelitVipHub:
         return None
 
     def _on_call_audio(self, alaw: bytes) -> None:
+        self.transcript.feed(alaw)
         if self.audio_sink is not None:
             self.audio_sink(alaw)
 
@@ -1985,6 +2002,8 @@ class ComelitVipHub:
             "reason": "",
         }
         self._notify("live", {})
+        if self._armed_sound:
+            self.transcript.begin(f"live-{now:%Y%m%d-%H%M%S}", "live_view")
         _MEDIA.info("calling the entrance %s, started by %s, for at most %.0f s", target, by, limit)
         try:
             await call.open()
@@ -2016,6 +2035,8 @@ class ComelitVipHub:
         if live is None:
             return
         self._notify("live", {})
+        if self.transcript.call_type == "live_view":
+            self._spawn(self.transcript.finish(), "comelit_vip.transcript_end")
         seconds = round(asyncio.get_running_loop().time() - live["started"], 1)
         call = self.last_call
         reason = live["reason"] or (call.end_reason if call is not None else "") or "the viewer left"

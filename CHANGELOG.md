@@ -2,6 +2,35 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.3 - 2026-11-29
+
+Tested against the fake panel and a fake speech-to-text engine. Not yet
+tested with a real engine or a real panel.
+
+### Added
+
+- Live transcript, opt-in. While a call has its sound open, what the visitor
+  says is cut into utterances and streamed to Home Assistant's speech-to-text
+  as it is spoken. `sensor.*_live_transcript` holds the latest utterance, the
+  turns of the call and interim text; `sensor.*_last_transcript` the last
+  call and previews of earlier ones. Bus event `transcript_segment`.
+- What Home Assistant says is added to the transcript from its known text.
+- Transcripts of the last 50 calls are kept with the history, for the days
+  set for transcripts. `delete_transcripts` and `clear_history` remove them.
+- An engine that is not known to run locally is refused unless allowed, in
+  the options form and at run time.
+- Options: the engine, the pause that ends an utterance (500 ms), interim
+  text, and the permission for a non-local engine.
+- Diagnostics: time from the end of speech to the text and from sound to
+  interim text, as p50 and p95. No words.
+- A transcript card in `docs/intercom-view.yaml`.
+
+### Notes
+
+- Home Assistant's speech-to-text has no partial results. Interim text is the
+  utterance so far, transcribed again every 1.5 s.
+- The history store now holds words, if and only if the live transcript is on.
+
 ## 0.3.2 - 2026-11-29
 
 Tested against the fake panel. Not yet tested against a real one.

@@ -73,7 +73,12 @@
           "trace_minutes": "Protocol trace switches itself off after",
           "trace_file": "Protocol trace also to a file",
           "live_view_sound": "Sound in the live view",
-          "video_hd": "Ask for the larger picture (experimental)"
+          "video_hd": "Ask for the larger picture (experimental)",
+          "live_transcript": "Live transcript of what the visitor says",
+          "transcript_stt": "Speech-to-text engine for the live transcript",
+          "transcript_cloud_ok": "Allow a speech-to-text engine that is not local",
+          "transcript_vad_ms": "Pause that ends an utterance",
+          "transcript_interim": "Show interim text while somebody is still speaking"
         },
         "data_description": {
           "expose_stream": "Off, only Home Assistant can open the stream. On, any device on the network can, and each open stream holds a call on the panel, during which the wall monitor cannot be used.",
@@ -97,12 +102,18 @@
           "trace_minutes": "Minutes.",
           "trace_file": "Under comelit_vip in the configuration folder, at most three files of 10 MB.",
           "live_view_sound": "On: the switch Live view opens the sound with the call. You hear the entrance, and the microphone of the card, quick replies and announcements are heard there. Off: the switch gives a picture only. A snapshot or a grabbed video is always silent.",
-          "video_hd": "Asks the panel for 800x480 at a higher bit rate instead of 320x240. What it sends then is up to the panel; a 6741W is reported to send 640x240 fields, which look squashed. Look at the video numbers in the diagnostics after a call."
+          "video_hd": "Asks the panel for 800x480 at a higher bit rate instead of 320x240. What it sends then is up to the panel; a 6741W is reported to send 640x240 fields, which look squashed. Look at the video numbers in the diagnostics after a call.",
+          "live_transcript": "Off: nothing a visitor says is turned into text. On: whenever a call has its sound open, the entrance's sound goes to the speech-to-text engine and the text is shown and kept with the history for the days set below. This processes the speech of people at a shared entrance; you are responsible for telling them.",
+          "transcript_stt": "Empty: the engine of the entrance's Assist pipeline. A local engine is recommended.",
+          "transcript_cloud_ok": "Only with this ticked is an engine used that is not known to be local.",
+          "transcript_vad_ms": "Shorter shows text sooner and cuts sentences at short pauses.",
+          "transcript_interim": "Home Assistant's speech-to-text gives one result per utterance. With this on, an utterance that goes on is transcribed again every second and a half, which costs the engine extra work."
         }
       }
     },
     "error": {
-      "not_local": "The speaker identification service has to be on the local network."
+      "not_local": "The speaker identification service has to be on the local network.",
+      "stt_not_local": "This speech-to-text engine is not known to run locally. Visitors' speech would leave the house. Pick a local engine, or tick the box that allows this one."
     }
   },
   "entity": {
@@ -204,6 +215,12 @@
       },
       "live_until": {
         "name": "Live view ends"
+      },
+      "live_transcript": {
+        "name": "Live transcript"
+      },
+      "last_transcript": {
+        "name": "Last transcript"
       }
     },
     "assist_satellite": {

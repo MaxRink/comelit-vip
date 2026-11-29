@@ -204,6 +204,7 @@ class ComelitVipSatellite(ComelitVipEntity, AssistSatelliteEntity):
                     self._extra_system_prompt = f"Voice recognition says the visitor is {speaker}."
             if heard:
                 self._note("visitor", heard)
+                self.hub.transcript.add("visitor", heard)  # the pipeline listened; no second recognition
             if reply:
                 self._note("agent", reply)
             if self._turn.get("token") and not ring.ended.is_set():
