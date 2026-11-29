@@ -26,9 +26,16 @@ from homeassistant.helpers.selector import (
     TextSelectorConfig,
 )
 
+from .capture import DEFAULT_BUNDLE_HOURS, DEFAULT_MAX_MB, MAX_DAYS
 from .const import (
     CONF_CALL_BUDGET,
+    CONF_CALL_COOLDOWN,
+    CONF_CAPTURE_BUNDLE_HOURS,
+    CONF_CAPTURE_DAYS,
+    CONF_CAPTURE_MAX_MB,
     CONF_CONVERSATION_SECONDS,
+    CONF_DOOR_HOLD,
+    CONF_DOOR_HOLD_INTERVAL,
     CONF_EXPOSE_STREAM,
     CONF_KEEPALIVE_INTERVAL,
     CONF_LIVE_TRANSCRIPT,
@@ -62,10 +69,15 @@ from .const import (
     CONF_TRANSCRIPT_VAD_MS,
     CONF_TRANSCRIPTS,
     CONF_USER_SLOT,
+    CONF_VIDEO_BITRATE,
+    CONF_VIDEO_FPS,
     CONF_VIDEO_HD,
+    CONF_VIDEO_SIZE,
     CONF_WEB_PORT,
     DEFAULT_CALL_BUDGET,
+    DEFAULT_CALL_COOLDOWN,
     DEFAULT_CONVERSATION_SECONDS,
+    DEFAULT_DOOR_HOLD_INTERVAL,
     DEFAULT_LIVE_VIEW_SECONDS,
     DEFAULT_PORT,
     DEFAULT_PREVIEW_CLIP_SECONDS,
@@ -76,11 +88,15 @@ from .const import (
     DEFAULT_TRACE_MINUTES,
     DEFAULT_TRANSCRIPT_DAYS,
     DEFAULT_TRANSCRIPT_VAD_MS,
+    DEFAULT_VIDEO_FPS,
+    DEFAULT_VIDEO_SIZE,
     DEFAULT_WEB_PASSWORD,
     DEFAULT_WEB_PORT,
     DOMAIN,
     MAX_CALL_BUDGET,
+    MAX_CALL_COOLDOWN,
     MAX_CONVERSATION_SECONDS,
+    MAX_DOOR_HOLD,
     MAX_KEEPALIVE_INTERVAL,
     MAX_LIVE_VIEW_SECONDS,
     MAX_PREVIEW_CLIP_SECONDS,
@@ -95,6 +111,8 @@ from .const import (
     MODE_BUILDING,
     MODE_KIT,
     PROBE_INTERVAL,
+    VIDEO_BITRATES,
+    VIDEO_SIZES,
 )
 from .debug import DEFAULT_LEVEL, SUBSYSTEMS
 from .hub import default_record_path
@@ -269,6 +287,22 @@ class ComelitVipConfigFlow(ConfigFlow, domain=DOMAIN):
         return ComelitVipOptionsFlow()
 
 
+def _replies_text(options: Mapping[str, Any]) -> str:
+    """Return the quick replies as the form shows them: one a line. Stored as text, or as a list by an older version."""
+    raw = options.get(CONF_QUICK_REPLIES)
+    if raw is None:
+        return "\n".join(DEFAULT_QUICK_REPLIES)
+    return "\n".join(str(line) for line in raw) if isinstance(raw, (list, tuple)) else str(raw)
+
+
+def video_size(options: Mapping[str, Any]) -> str:
+    """Return the picture size asked for; before 0.3.3 it was a switch for the larger picture."""
+    size = options.get(CONF_VIDEO_SIZE)
+    if size in VIDEO_SIZES:
+        return size
+    return "800x480" if options.get(CONF_VIDEO_HD) else DEFAULT_VIDEO_SIZE
+
+
 class ComelitVipOptionsFlow(OptionsFlow):
     """Streaming and recording options."""
 
@@ -300,7 +334,17 @@ class ComelitVipOptionsFlow(OptionsFlow):
                         step_id="init", data_schema=self._schema(user_input), errors={CONF_SPEAKER_ID_URL: "not_local"}
                     )
             user_input[CONF_CONVERSATION_SECONDS] = int(user_input[CONF_CONVERSATION_SECONDS])
-            user_input.setdefault(CONF_QUICK_REPLIES, "")  # emptied on purpose: no quick replies
+            for key in (
+                CONF_DOOR_HOLD,
+                CONF_CALL_COOLDOWN,
+                CONF_CAPTURE_DAYS,
+                CONF_CAPTURE_MAX_MB,
+                CONF_CAPTURE_BUNDLE_HOURS,
+                CONF_VIDEO_FPS,
+            ):
+                user_input[key] = int(user_input[key])
+            user_input[CONF_DOOR_HOLD_INTERVAL] = float(user_input[CONF_DOOR_HOLD_INTERVAL])
+            user_input.pop(CONF_VIDEO_HD, None)  # the picture size says it now
             user_input[CONF_PREVIEW_CLIP_SECONDS] = int(user_input[CONF_PREVIEW_CLIP_SECONDS])
             user_input[CONF_LIVE_VIEW_SECONDS] = int(user_input[CONF_LIVE_VIEW_SECONDS])
             # Left empty, these two take the default of the monitor's mode.
@@ -330,10 +374,20 @@ class ComelitVipOptionsFlow(OptionsFlow):
                         min=0, max=MAX_PREVIEW_CLIP_SECONDS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
                     )
                 ),
+                # A default, not a suggestion: the form saved as it is shown keeps the replies.
+                vol.Optional(CONF_QUICK_REPLIES, default=_replies_text(options)): TextSelector(
+                    TextSelectorConfig(multiline=True)
+                ),
+                vol.Optional(CONF_DOOR_HOLD, default=options.get(CONF_DOOR_HOLD, 0)): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=MAX_DOOR_HOLD, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
+                    )
+                ),
                 vol.Optional(
-                    CONF_QUICK_REPLIES,
-                    description={"suggested_value": options.get(CONF_QUICK_REPLIES, "\n".join(DEFAULT_QUICK_REPLIES))},
-                ): TextSelector(TextSelectorConfig(multiline=True)),
+                    CONF_DOOR_HOLD_INTERVAL, default=options.get(CONF_DOOR_HOLD_INTERVAL, DEFAULT_DOOR_HOLD_INTERVAL)
+                ): NumberSelector(
+                    NumberSelectorConfig(min=1, max=10, step=0.5, mode=NumberSelectorMode.BOX, unit_of_measurement="s")
+                ),
                 vol.Optional(
                     CONF_CONVERSATION_SECONDS, default=options.get(CONF_CONVERSATION_SECONDS, DEFAULT_CONVERSATION_SECONDS)
                 ): NumberSelector(
@@ -354,6 +408,17 @@ class ComelitVipOptionsFlow(OptionsFlow):
                     NumberSelectorConfig(min=1, max=240, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="min")
                 ),
                 vol.Optional(CONF_TRACE_FILE, default=options.get(CONF_TRACE_FILE, False)): BooleanSelector(),
+                vol.Optional(CONF_CAPTURE_DAYS, default=options.get(CONF_CAPTURE_DAYS, 0)): NumberSelector(
+                    NumberSelectorConfig(min=0, max=MAX_DAYS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="d")
+                ),
+                vol.Optional(CONF_CAPTURE_MAX_MB, default=options.get(CONF_CAPTURE_MAX_MB, DEFAULT_MAX_MB)): NumberSelector(
+                    NumberSelectorConfig(min=50, max=20000, step=50, mode=NumberSelectorMode.BOX, unit_of_measurement="MB")
+                ),
+                vol.Optional(
+                    CONF_CAPTURE_BUNDLE_HOURS, default=options.get(CONF_CAPTURE_BUNDLE_HOURS, DEFAULT_BUNDLE_HOURS)
+                ): NumberSelector(
+                    NumberSelectorConfig(min=0, max=168, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="h")
+                ),
                 vol.Optional(CONF_LIVE_TRANSCRIPT, default=options.get(CONF_LIVE_TRANSCRIPT, False)): BooleanSelector(),
                 vol.Optional(
                     CONF_TRANSCRIPT_STT, description={"suggested_value": options.get(CONF_TRANSCRIPT_STT)}
@@ -405,7 +470,22 @@ class ComelitVipOptionsFlow(OptionsFlow):
                         unit_of_measurement="s",
                     )
                 ),
-                vol.Optional(CONF_VIDEO_HD, default=options.get(CONF_VIDEO_HD, False)): BooleanSelector(),
+                vol.Optional(CONF_VIDEO_SIZE, default=video_size(options)): SelectSelector(
+                    SelectSelectorConfig(options=VIDEO_SIZES, mode=SelectSelectorMode.DROPDOWN)
+                ),
+                vol.Optional(CONF_VIDEO_FPS, default=options.get(CONF_VIDEO_FPS, DEFAULT_VIDEO_FPS)): NumberSelector(
+                    NumberSelectorConfig(min=5, max=30, step=1, mode=NumberSelectorMode.BOX)
+                ),
+                vol.Optional(CONF_VIDEO_BITRATE, default=options.get(CONF_VIDEO_BITRATE, "auto")): SelectSelector(
+                    SelectSelectorConfig(options=VIDEO_BITRATES, mode=SelectSelectorMode.DROPDOWN)
+                ),
+                vol.Optional(
+                    CONF_CALL_COOLDOWN, default=options.get(CONF_CALL_COOLDOWN, DEFAULT_CALL_COOLDOWN)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=MAX_CALL_COOLDOWN, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
+                    )
+                ),
                 vol.Optional(CONF_LIVE_VIEW_SOUND, default=options.get(CONF_LIVE_VIEW_SOUND, True)): BooleanSelector(),
                 vol.Optional(CONF_CALL_BUDGET, default=options.get(CONF_CALL_BUDGET, DEFAULT_CALL_BUDGET)): NumberSelector(
                     NumberSelectorConfig(

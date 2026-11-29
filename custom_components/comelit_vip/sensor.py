@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
-from homeassistant.const import EntityCategory
+from homeassistant.const import EntityCategory, UnitOfInformation
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -30,6 +30,9 @@ async def async_setup_entry(
             ComelitVipTimestamp(hub, "last_ring"),
             ComelitVipTimestamp(hub, "last_missed"),
             ComelitVipTimestamp(hub, "live_until"),
+            ComelitVipTimestamp(hub, "cooldown_ends"),
+            ComelitVipLastDoorRelease(hub),
+            ComelitVipCaptureSize(hub),
             ComelitVipLiveTranscript(hub),
             ComelitVipLastTranscript(hub),
         ]
@@ -111,6 +114,88 @@ class ComelitVipTimestamp(ComelitVipEntity, SensorEntity):
 
     def _handle_hub_event(self, kind: str, data: dict) -> None:
         if kind in ("event", "connection", "live"):
+            self.async_write_ha_state()
+
+
+class ComelitVipLastDoorRelease(ComelitVipEntity, SensorEntity):
+    """When a door release was last sent from here, and how the last twenty went.
+
+    The panel does not say whether a door opened, and tells nothing about
+    releases by the wall monitor or by other flats. So this is a record of
+    what Home Assistant sent, kept across restarts.
+    """
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_translation_key = "last_door_release"
+    _unrecorded_attributes = frozenset({"releases"})
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "last_door_release")
+
+    @property
+    def available(self) -> bool:
+        """Return True: the record is as true with the link down."""
+        return True
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return when the last release was sent or refused."""
+        releases = self.hub.door_releases()
+        try:
+            return datetime.fromisoformat(releases[-1]["at"]) if releases else None
+        except TypeError, ValueError:
+            return None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the last release, and the last twenty, newest first."""
+        releases = self.hub.door_releases()
+        last = releases[-1] if releases else {}
+        return {
+            "result": last.get("result"),
+            "door": last.get("door"),
+            "path": last.get("path"),
+            "by": last.get("by"),
+            "latency_ms": last.get("latency_ms"),
+            "releases": releases[::-1],
+        }
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind == "event":
+            self.async_write_ha_state()
+
+
+class ComelitVipCaptureSize(ComelitVipEntity, SensorEntity):
+    """How much the long debug capture holds on disk, and until when it runs."""
+
+    _attr_device_class = SensorDeviceClass.DATA_SIZE
+    _attr_native_unit_of_measurement = UnitOfInformation.MEGABYTES
+    _attr_suggested_display_precision = 1
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_translation_key = "debug_capture"
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "debug_capture")
+
+    @property
+    def available(self) -> bool:
+        """Return True: a capture is wanted most when the link is down."""
+        return True
+
+    @property
+    def native_value(self) -> float:
+        """Return the size of the capture files."""
+        return round(self.hub.capture.size / 1024**2, 1)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return whether it records, until when, and where."""
+        return {key: value for key, value in self.hub.capture.report().items() if key not in ("megabytes", "records")}
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind == "capture":
             self.async_write_ha_state()
 
 
