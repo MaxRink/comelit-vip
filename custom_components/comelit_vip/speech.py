@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import struct
 
-import audioop
+try:
+    # Not in Python itself since 3.13; Home Assistant brings it.
+    import audioop
+except ImportError:  # pragma: no cover - then every sound goes through ffmpeg
+    audioop = None
 
 LIMIT = 0.89 * 32767  # the same ceiling as the limiter of the ffmpeg path
 BLOCK = 320  # 20 ms of 8 kHz, 16 bit
@@ -21,6 +25,8 @@ class WavToAlaw:
     """
 
     def __init__(self, gain: float = 1.0) -> None:
+        if audioop is None:
+            raise ValueError("no audioop")
         self.buffer = bytearray()
         self.gain = max(gain, 0.0)
         self.rate = 0

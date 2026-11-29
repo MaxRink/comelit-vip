@@ -143,8 +143,11 @@ class ComelitVipSatellite(ComelitVipEntity, AssistSatelliteEntity):
             yield await self.hub.to_alaw(source=url)
             return
         gain = self.hub.talk_gain if self.hub._gain_once is None else self.hub._gain_once
-        wav: WavToAlaw | None = WavToAlaw(gain / 100)
         whole = bytearray()
+        try:
+            wav: WavToAlaw | None = WavToAlaw(gain / 100)
+        except ValueError:
+            wav = None
         async for chunk in stream.async_stream_result():
             if wav is None:
                 whole += chunk

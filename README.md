@@ -37,6 +37,10 @@ fake panel, not yet against a real one.
 | `sensor.*_last_ring`, `sensor.*_last_missed_call` | When a visitor last rang, and when a call was last missed. |
 | `camera.*_entrance` | One per entrance panel. Shows the last still, or a grey placeholder. Its stream works during a ring, and after **Start live view**. |
 | `switch.*_live_view`, `number.*_live_view_timeout`, `sensor.*_live_view_ends` | Camera on and off outside a ring, its timeout, and when it ends. Needs the option. |
+| `sensor.*_live_view_possible_again` | Until when the next call of our own is refused: the pause after the last one. |
+| `sensor.*_last_door_release` | When a release was last sent from here, with result, door, path, who and how long; the last 20 as an attribute. Kept across restarts. |
+| `number.*_hold_the_door_open`, `button.*_stop_holding_the_door` | See [Holding the door open](#holding-the-door-open). |
+| `switch.*_debug_capture`, `sensor.*_debug_capture_size` | See [The long debug capture](#the-long-debug-capture). |
 | `button.*_start_live_view` | One per entrance panel. Allows one call to the entrance for the next 20 seconds. Needs the option. |
 | `button.*_update_snapshot` | One per entrance panel. Takes a fresh still. This places a call. Needs the option. |
 | `button.*_grab_video` | Records a 10 second clip and a still. This places a call. Needs the option. |
@@ -89,6 +93,18 @@ session saw since Home Assistant started.
 - Nothing in this integration opens a door or answers a call by itself.
 
 ## Not included
+
+**Releases of the entrance door by other flats.** Nothing known says the
+monitor passes them on. On Simplebus2 a release is a command from a flat's
+unit to the entrance panel on the bus; the monitor's network side carries the
+calls addressed to its own flat. No published protocol note and no trace so
+far shows a frame for another flat, and the frame some notes call "door
+opened" is the end of the flat's own call. It is not ruled out either. The
+diagnostics count traffic nobody asked for (`history.unsolicited`), and the
+long debug capture with `tools/capture_summary.py` shows frames not addressed
+to this flat. If a few days with known releases by neighbours show none,
+it cannot be done. If it can, it would be built as a count with a time only:
+which neighbour opens when is their data, not yours.
 
 - **The panel's stored video messages.** No known way to read them.
 - **Calling another flat's monitor.** Not documented anywhere.
@@ -185,6 +201,57 @@ What is refused during a ring, with an error and nothing sent:
   entrance.
 
 Press again when the call is over.
+
+### The record of door releases
+
+The panel does not say whether a door opened. It also tells this integration
+nothing about releases from the wall monitor, the app or other flats. What
+can be recorded is every release sent from Home Assistant:
+
+- `sensor.*_last_door_release`: the time of the last one. Attributes:
+  `result` (`ok`, `refused` by the panel, or `failed`), `door`, `path`
+  (`idle`, `in-ring`, `in-call`), `by` (the user's name, `user` or
+  `automation`), `latency_ms`, and `releases`, the last 20.
+- One logbook entry a press: "Entrance lock opened by Max (in-ring, 820 ms)".
+- The same in the bus event `door_released`, and kept across restarts.
+
+### Holding the door open
+
+One release drives the lock for the lock-release time that is set at the
+entrance panel, usually about two seconds. The release command has no field
+for a duration. So to keep the door released for longer, the release is
+sent again and again.
+
+- Option **Hold the door open**, or `number.*_hold_the_door_open`: 0 to 30
+  seconds. 0, the default, is one release.
+- A press sends the first release as always and is done. Further releases
+  follow every 3 seconds (option **Time between the releases of a hold**)
+  until the time is up. 15 seconds are five releases.
+- A press while the door is held makes the time start again. It sends no
+  release of its own, and never more than one row runs for a door.
+- `button.*_stop_holding_the_door` ends it at once. The lock still finishes
+  the release it has.
+- Each further release takes the cheapest path that is valid then: inside
+  the call if you answered one, on a connection of its own otherwise. A ring
+  that comes meanwhile is never answered for a release; those releases are
+  skipped. A link that went down is not raised for one. A refusal by the
+  panel, which is what a call of another flat on the bus looks like, ends
+  the hold. With the bus guard tripped a press is one release and no hold.
+- One logbook entry a press, written when the hold is over: how long, how
+  many releases, and what ended it.
+
+**Duty cycle.** These are pulses, not a held relay. With a lock-release time
+of 2 s and a release every 3 s the strike is powered two thirds of the time.
+An ordinary strike is made for short pulses and gets warm when driven for
+long. That is why 30 seconds is the limit. Set the time between releases to
+the lock-release time of your panel; shorter gains nothing.
+
+**The hardware way.** If the door should always stay released for 15 seconds,
+do it at the door, not here. An installer can raise the lock-release time at
+the entrance panel; the range depends on the panel. For more than the panel
+allows, a time relay between the panel's lock output and the strike holds it
+for a set time, and a strike rated for continuous duty is then needed. A
+strike with a mechanical day latch keeps a door open without power.
 
 ### How long a press takes
 
@@ -313,11 +380,20 @@ your access point reports that the monitor joined the Wi-Fi.
 | Keep transcripts | off | Save the satellite's conversations as text. |
 | Days to keep transcripts | 30 | |
 | Speaker identification service | empty | Experimental. A local address only. |
-| Quick replies | three German sentences | One per line, at most eight. Each becomes a button. |
+| Quick replies | three German sentences | One per line, at most eight. Each becomes a button. A single `-` means none. |
 | Saying something answers the ring | on | Off: replies are refused until the ring was answered. |
 | Volume of spoken text and sounds | 100 % | 10 to 400. Not for the live microphone. |
 | Live view without a ring | off | Allows calls of Home Assistant's own to the entrance. Kit mode only. |
 | Longest call to the entrance | 30 s | Such a call is hung up after this time, 10 to 120. |
+| Pause after a call of our own | 20 s | The next one is refused until the panel has let go of the last. 0 to 120. |
+| Picture size to ask for | 320x240 | Also 640x240, 640x480, 800x480. See [Picture quality](#picture-quality). |
+| Frame rate to ask for | 16 | 5 to 30. |
+| Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. |
+| Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). |
+| Time between the releases of a hold | 3 s | 1 to 10. |
+| Debug capture (days) | 0 | See [The long debug capture](#the-long-debug-capture). 0 to 14. |
+| Debug capture: largest size on disk | 2048 MB | The oldest hours go first. |
+| Debug bundle: hours of capture to include | 24 | 0 leaves it out. |
 | Seconds of call per minute on the shared bus | 45 | How long the relay's own calls may hold the bus within a minute, 5 to 60. |
 | Monitor mode | automatic | Building or Kit. Automatic infers it from `pm-always-on`. |
 | Keep-awake interval | by mode | Seconds of silence before a `server-info` probe, 10 to 240. Empty: 30 in Kit mode, 240 otherwise. |
@@ -398,8 +474,11 @@ The pipeline is chosen with `select.*_assistant`, as for any satellite. Its
 text-to-speech engine, language and voice are what the visitor hears. Nothing
 about voices is configured in this integration.
 
-What the integration adds is the conversion. Sound for the visitor goes
-through ffmpeg to G.711 A-law at 8 kHz and to the panel in 20 ms frames. The
+What the integration adds is the conversion. Sound for the visitor becomes
+G.711 A-law at 8 kHz and goes to the panel in 20 ms frames. Speech that
+arrives as 16 bit WAV is converted piece by piece while the engine is still
+making it, so with an engine that streams the first words go out before the
+last are rendered. Anything else goes through ffmpeg as a whole. The
 visitor's sound is decoded to 16 bit PCM at 16 kHz for speech-to-text. It is
 telephone sound, 300 to 3400 Hz: use a speech-to-text model that copes with
 that. Whisper models do; models trained on wide-band close-up speech only may
@@ -408,6 +487,12 @@ not. The chime Home Assistant plays before an announcement is left out.
 A conversation ends when the visitor says nothing for one turn, when the call
 ends, or after the time limit in the options (60 s by default; the panel ends
 a call about 90 s after the sound opened).
+
+A quick reply is rendered once and then kept in memory, by text, volume and
+pipeline; all of them are rendered ahead shortly after the start. From then
+on a press has nothing to wait for: the first frame goes out within one
+20 ms step. `last_said.latency_ms`, and `history.latency` in the
+diagnostics, give the time from the request to the first frame.
 
 **Quick replies** are a list of short texts in the options, one per line.
 Each is a button and can be said with `comelit_vip.quick_reply` (`reply`: its
@@ -587,8 +672,23 @@ in. Its state is the real state of the call.
   where nobody rang, in a building you share. It happens only on your switch,
   and each call is logged with who started it. A conversation of the
   satellite, and so the responder, is never held on a live view. A snapshot
-  and a grabbed video are silent. With sound a panel is reported to need
-  about 20 s before it takes the next call.
+  and a grabbed video are silent.
+- **The pause after a call.** A 6741W needs a while to end a call: it was
+  seen to send frames on it for a minute and to refuse a new call as busy
+  meanwhile. So the release now closes the connection from our side as well,
+  the panel's last frames are answered, and for 20 seconds (option **Pause
+  after a call of our own**) the next call is refused here, in words, with
+  the seconds left, instead of being sent. A frame that still comes on the
+  old call puts the next one off by another 5 seconds. A "busy" within 90
+  seconds of our own call is taken as that, starts the pause again, and is
+  no strike for the bus guard. `sensor.*_live_view_possible_again` and the
+  switch's `cooldown_until` and `cooldown_seconds` show it.
+- **When the sound comes.** On a 6741W the first sound of a call of our own
+  came 5.5 to 6.2 s after the setup, the picture after 1 to 2 s. Since 0.3.3
+  the setup sends the audio request once before the voice status, as on an
+  answered ring, and asks again after 0.5 s, 1.5 s and 3.5 s while no sound
+  has come. `first_audio_ms`, `first_video_ms` and `audio_nudges` in the
+  diagnostics tell whether that helps; the delay may be the panel's own.
 - A card that opens the stream while the switch is on joins the call. It
   cannot start one while the switch is off, and it cannot keep the call past
   the timeout.
@@ -686,9 +786,38 @@ After a call the diagnostics say which it was, under
 | `packets_of_other_streams`, `sources` | more than one source means the panel sent two streams. Before 0.3.2 they were mixed. |
 | `queue_drops` | the relay could not hand the video on fast enough. |
 
-The option **Ask for the larger picture** requests 800x480 at a higher bit
-rate. It is off and experimental: a 6741W is reported to answer with 640x240
-fields. Try it, look at the numbers, and turn it off again if it is worse.
+**Asking for a better picture.** Three options go into the video request:
+the picture size, the frame rate and the rate field. The panel rounds them to
+what it has. The diagnostics show both: `requested`, and next to it what
+came, `width`, `height`, `fps`, `kbps`, with `granted_as_requested`.
+
+What is known for a 6741W on Simplebus2:
+
+| Asked for | Came |
+|---|---|
+| 320x240, rate 0 (the default) | 320x240, baseline, 16 fps, about 230 kbit/s |
+| 800x480, rate 1000 | 640x240, 15 fps, about 1080 kbit/s, a key frame every 2.7 s |
+
+640x480, other frame rates and other rates are untried; the test plan has
+the steps. Do not expect more than 640x480: on Simplebus2 the entrance
+camera's picture travels as an analogue signal on the two wires, and the
+monitor digitises it. A camera module with more pixels at the entrance does
+not change that. `camera-address-book` in the configuration lists further
+cameras if the installer set any up; the diagnostics show it under
+`raw_configuration`.
+
+**Half-height pictures.** 640x240 is one field of an interlaced picture: all
+the columns, half the lines. Shown as it is, it is squashed to half its
+height. `half_height_fields` in the diagnostics says so. The stream is passed
+on untouched, so the fix is in the player: in the WebRTC Camera card,
+`style: "video {aspect-ratio: 4/3; object-fit: fill}"`. Nothing is
+re-encoded for this; that would cost the delay of an encoder and a good part
+of a small computer's processor for no more detail.
+
+After a lost packet the stream is held back until the next key frame.
+`dropped_until_key_frame` counts packets, and a picture of the larger stream
+is six or seven packets: 266 packets there are 2.7 s, one key frame interval.
+`withheld_after_loss_s` gives the time directly.
 
 In the WebRTC Camera card use `mode: webrtc`. `mse` adds seconds of delay and
 carries no microphone. The card scales the small picture up to its width; a
@@ -806,10 +935,47 @@ Everything needed to find out what happened is switched from the UI. No YAML.
   switches itself off after 30 minutes (option). With the option **Protocol
   trace also to a file** it also writes `comelit_vip/trace-<time>.log` in the
   configuration folder, at most three files of 10 MB.
+- `switch.*_debug_capture`: see [The long debug capture](#the-long-debug-capture).
 - `button.*_capture_debug_bundle`: writes one zip into `debug/` in the clip
   folder: `diagnostics.json`, `history.json` (link events with causes, door
   presses with timings, calls, calls of our own, bus guard, ring timings,
   satellite turns as lengths), and `trace.log`.
+
+### The long debug capture
+
+For what takes days to catch: a silent drop, the panel's behaviour after a
+call, traffic nobody asked for. Option **Debug capture (days)**, 1 to 14, or
+`switch.*_debug_capture`, which runs it for the days of the option, or for
+one day if that is 0. It goes on after a restart and switches itself off
+when its time is up.
+
+- It writes JSON Lines, compressed, one file an hour:
+  `comelit_vip/capture/YYYY-MM-DD/HH.jsonl.gz` in the configuration folder.
+- Recorded: every protocol frame in and out, also unknown ones, with channel,
+  connection, sequence numbers, opcode, what is known of its fields, and the
+  bytes in hex; every debug line of every logger; rings, call ends, door
+  presses with timings; the figures of each call.
+- Not recorded: the content of sound and video, which is reduced to length,
+  payload type, sequence number, timestamp and source; the token; passwords;
+  what anybody said, unless the live transcript is on.
+- It holds at most 2 GB (option); the oldest hours are deleted first. It
+  pauses while less than 5 GB of the disk are free.
+- `sensor.*_debug_capture_size` shows the size, with `state`, `until` and
+  the folder as attributes.
+- The debug bundle takes the last 24 hours of it along (option).
+- The Home Assistant log stays as the log level sets it.
+
+Frames carry ViP addresses, also those of other flats if the panel should
+ever send such. Keep the files to yourself. To read them:
+
+```sh
+python3 tools/capture_summary.py /config/comelit_vip/capture
+```
+
+It prints, per day, counts and patterns only: frames by channel and opcode,
+frames of unknown kinds, link events, what was reported, the calls, and how
+many frames were not addressed to this flat. Addresses of others are printed
+only with `--addresses`.
 
 ### The loggers
 
@@ -838,6 +1004,7 @@ panel's ViP addresses and the names of your doors.
 ```
 custom_components/comelit_vip/        the Home Assistant integration
 custom_components/comelit_vip/viper/  the protocol library, no Home Assistant imports
+tools/capture_summary.py              reads a debug capture, needs only Python
 ```
 
 ## Development

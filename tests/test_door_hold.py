@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+import pytest
 from fake_panel import until
 from test_door_press import DOOR, hub, panel  # noqa: F401
 from test_live_switch import _entity
@@ -12,6 +13,7 @@ from test_live_view import on  # noqa: F401
 
 from custom_components.comelit_vip.const import BUS_EVENT
 from custom_components.comelit_vip.viper.rtsp import BusGuard
+from custom_components.comelit_vip.viper.session import ViperError
 
 
 def _logbook(hass) -> list[dict]:
@@ -43,10 +45,8 @@ async def test_a_refused_release_is_recorded_as_refused(hass, hub, panel):  # no
     entries = _logbook(hass)
     panel.open_cause = 8
 
-    try:
+    with pytest.raises(ViperError):
         await hub.async_open(DOOR, by_user=False)
-    except Exception:
-        pass
     await hass.async_block_till_done()
 
     release = hub.door_releases()[-1]
@@ -168,7 +168,7 @@ async def test_a_tripped_bus_guard_means_one_release_and_no_hold(hass, hub, pane
 
 
 async def test_sensor_number_and_stop_button(hass, on, panel):  # noqa: F811
-    hub = on.runtime_data
+    hub = on.runtime_data  # noqa: F811
     sensor = _entity(hass, "sensor", "last_door_release")
     assert hass.states.get(sensor).state == "unknown"
     number = _entity(hass, "number", "door_hold")

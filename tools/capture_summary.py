@@ -43,6 +43,7 @@ def pattern(text: str) -> str:
 
 
 def summarise(day: Path, addresses: bool) -> None:
+    """Print the counts of one day."""
     frames, unknown, foreign, foreign_to, link, events, logs = (Counter() for _ in range(7))
     ours = ""
     calls = []
@@ -125,6 +126,7 @@ def summarise(day: Path, addresses: bool) -> None:
 
 
 def main() -> None:
+    """Summarise every day under the folder given."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("folder", type=Path)
     parser.add_argument("--addresses", action="store_true", help="also print the addresses of frames not meant for us")

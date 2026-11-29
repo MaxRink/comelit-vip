@@ -5,7 +5,27 @@ For an installation that runs 0.3.2.
 ## 1. Update
 
 Update the integration to `v0.3.3` and restart Home Assistant. The blueprints
-did not change.
+did not change. Nothing has to be configured for the fixes.
+
+What changes by itself:
+
+- After a live view the switch refuses the next one for 20 s and says so.
+- **Ask for the larger picture** is now **Picture size to ask for**. If it was
+  on, the size is 800x480.
+- Quick replies survive a save of the options form. If they were wiped,
+  enter them again once.
+
+New entities. In a German installation the ids follow the German names.
+
+| Entity | Name |
+|---|---|
+| `sensor.*_live_view_possible_again` | Live-Ansicht wieder möglich |
+| `sensor.*_last_door_release` | Letzte Türöffnung |
+| `number.*_hold_the_door_open` | Tür offen halten |
+| `button.*_stop_holding_the_door` | Tür offen halten beenden |
+| `switch.*_debug_capture` | Debug-Aufzeichnung |
+| `sensor.*_debug_capture_size` | Debug-Aufzeichnung Größe |
+| `sensor.*_live_transcript`, `sensor.*_last_transcript` | Live-Transkript, Letztes Transkript |
 
 ## 2. Turn the live transcript on
 
@@ -21,24 +41,41 @@ It is off until you do.
    sentences at short pauses.
 6. **Days to keep transcripts**: as you want; 30 by default.
 
-New entities: `sensor.*_live_transcript` and `sensor.*_last_transcript`. In a
-German installation their ids end in `_live_transkript` and
-`_letztes_transkript`.
+## 3. Hold the door open
 
-## 3. The card
+Set `number.*_hold_the_door_open` to 15. A press on a door button then sends
+five releases, three seconds apart. `button.*_stop_holding_the_door` ends it.
+Read the note on the duty cycle in the README first.
 
-Take the last card of [`intercom-view.yaml`](intercom-view.yaml), the one
-titled Transkript, and add it to your intercom view. Replace the two entity
-ids at its top with yours.
+## 4. The long debug capture
 
-## 4. Check, and send back
+Turn on `switch.*_debug_capture`, or set **Debug capture (days)**. It writes
+to `comelit_vip/capture/` in the configuration folder, at most 2 GB. After
+some days:
 
-1. Switch the live view on, or answer a ring, and have somebody speak at the
-   entrance. Text appears on the card about a second after they stop.
-2. Press a quick reply: it appears as "Wir".
-3. End the call. The card shows it as the last call. Restart Home Assistant:
-   it is still there.
-4. Download the diagnostics and send `history.live_transcript`: it holds the
-   time from the end of speech to the text, p50 and p95, and no words.
-5. If nothing appears: the log of `custom_components.comelit_vip.satellite`
-   says whether the engine was refused as not local, or failed.
+```sh
+python3 tools/capture_summary.py /config/comelit_vip/capture
+```
+
+The line `not addressed to us` answers whether the monitor ever passes on
+traffic of other flats. Have a neighbour open the entrance door at a time you
+note, and look at that hour.
+
+## 5. The cards
+
+From [`intercom-view.yaml`](intercom-view.yaml): the row **Wieder möglich**
+in the live view card, and the last three cards: Transkript, Tür,
+Türöffnungen. Replace the entity ids with yours.
+
+## 6. Check, and send back
+
+The steps are in the [live test plan](live-test-plan.md), section 12. After
+them, download the diagnostics and send `history`:
+
+- `calls_of_our_own.recent`: `first_video_ms`, `first_audio_ms`,
+  `audio_nudges`, and `video` with `requested` next to `width`, `height`,
+  `fps`, `kbps`;
+- `latency`;
+- `unsolicited`;
+- `live_transcript`;
+- `door_presses`.
