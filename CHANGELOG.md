@@ -6,6 +6,13 @@ This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
 ### Added
 
+- Speaking at the entrance. Actions `comelit_vip.speak` (a text through
+  text-to-speech, or a sound) and `comelit_vip.quick_reply`, and a button per
+  quick reply. Only inside a ring's call; never places a call. Options for
+  the replies, the engine, the language, whether speaking answers the ring,
+  and the volume. Bus event `spoken`.
+- Actions `comelit_vip.answer` and `comelit_vip.hangup`.
+
 - Preview on ring, on by default. A ring from an entrance is joined without
   answering. Its first picture is saved and becomes the camera's still. A
   short clip follows, as H.264 baseline MP4 with the index in front. New
@@ -26,6 +33,11 @@ This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 - Diagnostics count `planned_recycles`: the fresh connection taken every 50
   minutes for a fresh registration lease. These were the reconnects without
   a disconnect.
+
+### Fixed
+
+- A stream stopped in the moment its call ended could leave the call half
+  closed, with its timers still running.
 
 ### Changed
 

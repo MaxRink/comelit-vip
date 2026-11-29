@@ -12,6 +12,8 @@ from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -20,6 +22,7 @@ from homeassistant.helpers.selector import (
     SelectSelectorConfig,
     SelectSelectorMode,
     TextSelector,
+    TextSelectorConfig,
 )
 
 from .const import (
@@ -32,6 +35,7 @@ from .const import (
     CONF_PREVIEW_CLIP_SECONDS,
     CONF_PREVIEW_ON_RING,
     CONF_PROBE_INTERVAL,
+    CONF_QUICK_REPLIES,
     CONF_RECONNECT_MAX,
     CONF_RECORD_ON_RING,
     CONF_RECORD_PATH,
@@ -39,15 +43,22 @@ from .const import (
     CONF_RTSP_HOST,
     CONF_RTSP_PORT,
     CONF_SNAPSHOT_ON_RING,
+    CONF_SPEAK_AUTO_ANSWER,
+    CONF_TALK_GAIN,
     CONF_TOKEN,
+    CONF_TTS_ENGINE,
+    CONF_TTS_LANGUAGE,
     CONF_USER_SLOT,
     CONF_WEB_PORT,
     DEFAULT_CALL_BUDGET,
     DEFAULT_LIVE_VIEW_SECONDS,
     DEFAULT_PORT,
     DEFAULT_PREVIEW_CLIP_SECONDS,
+    DEFAULT_QUICK_REPLIES,
     DEFAULT_RECORD_SECONDS,
     DEFAULT_RTSP_PORT,
+    DEFAULT_TALK_GAIN,
+    DEFAULT_TTS_LANGUAGE,
     DEFAULT_WEB_PASSWORD,
     DEFAULT_WEB_PORT,
     DOMAIN,
@@ -247,6 +258,8 @@ class ComelitVipOptionsFlow(OptionsFlow):
             user_input[CONF_RTSP_PORT] = int(user_input[CONF_RTSP_PORT])
             user_input[CONF_PROBE_INTERVAL] = int(user_input[CONF_PROBE_INTERVAL])
             user_input[CONF_CALL_BUDGET] = int(user_input[CONF_CALL_BUDGET])
+            user_input[CONF_TALK_GAIN] = int(user_input[CONF_TALK_GAIN])
+            user_input.setdefault(CONF_QUICK_REPLIES, "")  # emptied on purpose: no quick replies
             user_input[CONF_PREVIEW_CLIP_SECONDS] = int(user_input[CONF_PREVIEW_CLIP_SECONDS])
             user_input[CONF_LIVE_VIEW_SECONDS] = int(user_input[CONF_LIVE_VIEW_SECONDS])
             # Left empty, these two take the default of the monitor's mode.
@@ -272,6 +285,20 @@ class ComelitVipOptionsFlow(OptionsFlow):
                     NumberSelectorConfig(
                         min=0, max=MAX_PREVIEW_CLIP_SECONDS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
                     )
+                ),
+                vol.Optional(
+                    CONF_QUICK_REPLIES,
+                    description={"suggested_value": options.get(CONF_QUICK_REPLIES, "\n".join(DEFAULT_QUICK_REPLIES))},
+                ): TextSelector(TextSelectorConfig(multiline=True)),
+                vol.Optional(CONF_TTS_ENGINE, description={"suggested_value": options.get(CONF_TTS_ENGINE)}): EntitySelector(
+                    EntitySelectorConfig(domain="tts")
+                ),
+                vol.Optional(
+                    CONF_TTS_LANGUAGE, description={"suggested_value": options.get(CONF_TTS_LANGUAGE, DEFAULT_TTS_LANGUAGE)}
+                ): TextSelector(),
+                vol.Optional(CONF_SPEAK_AUTO_ANSWER, default=options.get(CONF_SPEAK_AUTO_ANSWER, True)): BooleanSelector(),
+                vol.Optional(CONF_TALK_GAIN, default=options.get(CONF_TALK_GAIN, DEFAULT_TALK_GAIN)): NumberSelector(
+                    NumberSelectorConfig(min=10, max=400, step=5, mode=NumberSelectorMode.SLIDER, unit_of_measurement="%")
                 ),
                 vol.Optional(CONF_SNAPSHOT_ON_RING, default=options.get(CONF_SNAPSHOT_ON_RING, False)): BooleanSelector(),
                 vol.Optional(CONF_RECORD_ON_RING, default=options.get(CONF_RECORD_ON_RING, False)): BooleanSelector(),

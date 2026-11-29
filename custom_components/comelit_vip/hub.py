@@ -26,9 +26,12 @@ from .const import (
     DEFAULT_CALL_BUDGET,
     DEFAULT_LIVE_VIEW_SECONDS,
     DEFAULT_PREVIEW_CLIP_SECONDS,
+    DEFAULT_QUICK_REPLIES,
     DEFAULT_RECONNECT_MAX,
     DEFAULT_RECORD_DIRNAME,
     DEFAULT_RECORD_SECONDS,
+    DEFAULT_TALK_GAIN,
+    DEFAULT_TTS_LANGUAGE,
     DEFAULT_WEB_PORT,
     DOMAIN,
     EVENT_ANSWERED,
@@ -41,6 +44,7 @@ from .const import (
     EVENT_PANEL_WOKE,
     EVENT_RING,
     EVENT_RING_PREVIEW,
+    EVENT_SPOKEN,
     EVENT_VIDEO_GRABBED,
     GRAB_INTERVAL,
     GRAB_MAX_SECONDS,
@@ -60,6 +64,7 @@ from .const import (
     RECONNECT_BACKOFF,
     REGISTRATION_REFRESH,
     RING_FILES_KEPT,
+    SPEAK_MAX_SECONDS,
     STABLE_CONNECTION,
     STORM_COUNT,
     STORM_WINDOW,
@@ -92,6 +97,8 @@ ANSWER_VIEW_GRACE = 30.0
 # After an answer during a preview, how long the sound may take on the
 # preview's channels before the call is joined again on fresh ones.
 VOICE_FALLBACK = 4.0
+# How long saying something waits for the sound of the call to open.
+VOICE_CALL_WAIT = 6.0
 # The panel offers its media a moment after the ring starts.
 RING_SNAPSHOT_DELAY = 1.0
 
@@ -204,6 +211,13 @@ class ComelitVipHub:
         self.preview_clip_seconds: float = DEFAULT_PREVIEW_CLIP_SECONDS
         # The timeline of the last ring, in ms from the ring.
         self.ring_timing: dict = {}
+        # Saying something at the entrance.
+        self.quick_replies: list[str] = list(DEFAULT_QUICK_REPLIES)
+        self.tts_engine: str | None = None
+        self.tts_language: str | None = DEFAULT_TTS_LANGUAGE
+        self.speak_auto_answer = True
+        self.talk_gain = DEFAULT_TALK_GAIN
+        self._speak_lock = asyncio.Lock()
         self._ring_started = 0.0
         self.planned_recycles = 0
         self.grabs = 0
@@ -1295,6 +1309,130 @@ class ComelitVipHub:
 
         self._spawn(_hang_up_if_alone(), "comelit_vip.ring_view")
 
+    async def _render_speech(self, text: str | None, media: str | None, engine: str | None, language: str | None) -> bytes:
+        """Turn a text or a sound into G.711 A-law, 8 kHz, mono: what the entrance's speaker takes."""
+        source, data = "pipe:0", None
+        try:
+            if text or (media or "").startswith("media-source://tts"):
+                from homeassistant.components import tts
+
+                media_id = media or tts.generate_media_source_id(
+                    self.hass, text, engine=engine or self.tts_engine or None, language=language or self.tts_language or None
+                )
+                _extension, data = await tts.async_get_media_source_audio(self.hass, media_id)
+            elif media and media.startswith("media-source://"):
+                from homeassistant.components import media_source
+                from homeassistant.components.media_player import async_process_play_media_url
+
+                resolved = await media_source.async_resolve_media(self.hass, media, None)
+                source = async_process_play_media_url(self.hass, resolved.url)
+            elif media:
+                if not await self.hass.async_add_executor_job(self.hass.config.is_allowed_path, media):
+                    raise ViperError(f"{media} is not in a media folder or in allowlist_external_dirs")
+                source = media
+            else:
+                raise ViperError("nothing to say: give a text or a sound")
+        except ViperError:
+            raise
+        except Exception as err:
+            raise ViperError(f"could not get the sound to say: {err}") from err
+        args = ["-i", source, "-vn", "-t", str(SPEAK_MAX_SECONDS), "-af", f"volume={self.talk_gain / 100:.2f}"]
+        args += ["-ar", "8000", "-ac", "1", "-f", "alaw", "pipe:1"]
+        code, alaw, stderr = await self._run_ffmpeg(args, timeout=30, capture=True, stdin=data)
+        if code != 0 or not alaw:
+            raise ViperError(f"could not convert the sound: {stderr.decode(errors='replace').strip()[:200] or 'no output'}")
+        return alaw
+
+    async def async_speak(
+        self,
+        text: str | None = None,
+        *,
+        media: str | None = None,
+        engine: str | None = None,
+        language: str | None = None,
+        by: str = "the speak action",
+    ) -> dict:
+        """Say something at the entrance, inside the ring's call. Answers first if the option allows it.
+
+        Only during a ring from an entrance or the call that followed it. This
+        never places a call, so it cannot be used to talk at an entrance
+        nobody rang from.
+        """
+        await self._ensure_link()
+        ring = self._ring()
+        if ring is None or ring.event is None or ring.hung_up:
+            raise ViperError("nobody is ringing; something can only be said during a ring or the call that follows")
+        if not self._is_entrance_call(ring.event):
+            raise ViperError("this is not a call from an entrance; there is nobody to talk to")
+        if not ring.answered and not self.speak_auto_answer:
+            raise ViperError("the ring has not been answered; press Answer first, or allow speaking to answer in the options")
+        if self.relay is None or self.config is None:
+            raise ViperError("the video relay is not running")
+        target = ring.event.origin if self.config.is_entrance(ring.event.origin) else self.config.entrance
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        async with self._speak_lock:
+            # Rendered before the answer, so the visitor is not left with silence.
+            alaw = await self._render_speech(text, media, engine, language)
+            rendered = loop.time()
+            if ring.ended.is_set():
+                raise ViperError("the call ended before anything could be said")
+            answered_for_this = not ring.answered
+            if answered_for_this:
+                await self.async_answer()
+            self.relay.holds += 1
+            try:
+                try:
+                    await self.relay.prepare(target)
+                except Exception as err:
+                    raise ViperError(f"could not join the call: {err}") from err
+                call = await self._voice_call(ring)
+                call.say(alaw)
+                seconds = len(alaw) / 8000
+                _LOGGER.info("saying %.1f s at %s, started by %s", seconds, target, by)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(ring.ended.wait(), seconds + 0.3)
+                said = seconds - call.speech_left
+            finally:
+                self.relay.holds -= 1
+        result = {
+            "seconds": round(said, 1),
+            "complete": said >= seconds - 0.05,
+            "answered": answered_for_this,
+            "render_ms": round((rendered - started) * 1000),
+            "text": text,
+        }
+        self._fire({"type": EVENT_SPOKEN, **result})
+        return result
+
+    async def _voice_call(self, ring: CtpConnection) -> VideoCall:
+        """Return the relay's call on this ring once its sound is open."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + VOICE_CALL_WAIT
+        while loop.time() < deadline and not ring.ended.is_set():
+            call = self.last_call
+            if call is not None and call.inbound is ring and call.conn is not None:
+                if call.voice:
+                    return call
+                # A preview, on a ring that was answered by a door press: open its sound.
+                with contextlib.suppress(ViperError, OSError):
+                    await call.open_voice()
+            await asyncio.sleep(0.05)
+        raise ViperError("the sound of the call did not open; nothing was said")
+
+    async def async_quick_reply(self, reply: int | str, *, by: str = "a quick reply") -> dict:
+        """Say one of the quick replies of the options: by its number from 1, or by its text."""
+        if isinstance(reply, int) or str(reply).isdigit():
+            index = int(reply) - 1
+            if not 0 <= index < len(self.quick_replies):
+                raise ViperError(f"there is no quick reply {reply}; there are {len(self.quick_replies)}")
+            text = self.quick_replies[index]
+        else:
+            text = next((item for item in self.quick_replies if item.casefold() == str(reply).strip().casefold()), "")
+            if not text:
+                raise ViperError(f"{reply!r} is not one of the quick replies")
+        return await self.async_speak(text, by=by)
+
     async def async_hang_up(self) -> None:
         """Hang up the call Home Assistant answered, or a call of its own."""
         ring = self._ring()
@@ -1591,7 +1729,9 @@ class ComelitVipHub:
         return result
 
     # ------------------------------------------------------------------ ffmpeg
-    async def _run_ffmpeg(self, args: Sequence[str], *, timeout: float, capture: bool) -> tuple[int, bytes, bytes]:
+    async def _run_ffmpeg(
+        self, args: Sequence[str], *, timeout: float, capture: bool, stdin: bytes | None = None
+    ) -> tuple[int, bytes, bytes]:
         """Run ffmpeg with a timeout, and make sure it is dead before returning."""
         binary = self._ffmpeg_binary()
         try:
@@ -1600,6 +1740,7 @@ class ComelitVipHub:
                 "-loglevel",
                 "error",
                 *args,
+                stdin=asyncio.subprocess.PIPE if stdin is not None else asyncio.subprocess.DEVNULL,
                 stdout=asyncio.subprocess.PIPE if capture else asyncio.subprocess.DEVNULL,
                 stderr=asyncio.subprocess.PIPE,
             )
@@ -1609,7 +1750,7 @@ class ComelitVipHub:
         self._processes.add(process)
         try:
             async with asyncio.timeout(timeout):
-                stdout, stderr = await process.communicate()
+                stdout, stderr = await process.communicate(stdin)
         except TimeoutError:
             _LOGGER.error("%s took longer than %.0fs; stopping it", binary, timeout)
             await _end(process)

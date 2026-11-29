@@ -42,7 +42,7 @@ jobs:
           uv pip install --python .floor/bin/python
           homeassistant==2026.3.1
           pytest-homeassistant-custom-component==0.13.317
-          PyTurboJPEG av numpy ha-ffmpeg
+          PyTurboJPEG av numpy ha-ffmpeg mutagen
       - run: .floor/bin/python -m pytest -q
       - name: Import every module
         run: |

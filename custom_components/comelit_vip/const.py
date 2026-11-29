@@ -30,6 +30,23 @@ DEFAULT_PREVIEW_CLIP_SECONDS: Final = 5
 MAX_PREVIEW_CLIP_SECONDS: Final = 30
 RING_FILES_KEPT: Final = 40  # stills and clips of rings; older ones are deleted
 EVENT_RING_PREVIEW: Final = "ring_preview"
+
+# Saying something at the entrance: text through Home Assistant's TTS, or a sound file.
+CONF_QUICK_REPLIES: Final = "quick_replies"
+CONF_TTS_ENGINE: Final = "tts_engine"
+CONF_TTS_LANGUAGE: Final = "tts_language"
+CONF_SPEAK_AUTO_ANSWER: Final = "speak_auto_answer"
+CONF_TALK_GAIN: Final = "talk_gain"
+DEFAULT_QUICK_REPLIES: Final = ("Ich komme gleich.", "Bitte legen Sie das Paket vor die Tür.", "Einen Moment bitte.")
+DEFAULT_TTS_LANGUAGE: Final = "de"
+DEFAULT_TALK_GAIN: Final = 100  # percent
+MAX_QUICK_REPLIES: Final = 8
+SPEAK_MAX_SECONDS: Final = 30
+SERVICE_ANSWER: Final = "answer"
+SERVICE_HANGUP: Final = "hangup"
+SERVICE_SPEAK: Final = "speak"
+SERVICE_QUICK_REPLY: Final = "quick_reply"
+EVENT_SPOKEN: Final = "spoken"
 # Self activation: a call Home Assistant places to see the entrance when
 # nobody rang. It holds the shared bus, so it is off unless switched on, and
 # even then only an explicit action starts one.

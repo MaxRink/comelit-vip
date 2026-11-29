@@ -16,6 +16,8 @@ dev = [
     "av",
     "numpy",
     "ha-ffmpeg",
+    # A requirement of the tts component, which the speak action uses.
+    "mutagen",
 ]
 
 [tool.ruff]
