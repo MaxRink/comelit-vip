@@ -21,6 +21,7 @@ from .capture import DEFAULT_BUNDLE_HOURS, DEFAULT_MAX_MB
 from .const import (
     CONF_CALL_BUDGET,
     CONF_CALL_COOLDOWN,
+    CONF_CALL_COOLDOWN_MIN,
     CONF_CAPTURE_BUNDLE_HOURS,
     CONF_CAPTURE_DAYS,
     CONF_CAPTURE_MAX_MB,
@@ -58,15 +59,18 @@ from .const import (
     CONF_TRANSCRIPT_DAYS,
     CONF_TRANSCRIPT_INTERIM,
     CONF_TRANSCRIPT_STT,
+    CONF_TRANSCRIPT_VAD,
     CONF_TRANSCRIPT_VAD_MS,
     CONF_TRANSCRIPTS,
     CONF_VIDEO_BITRATE,
     CONF_VIDEO_FPS,
     CONF_VIDEO_HD,
+    CONF_VIDEO_KEY_SECONDS,
     CONF_VIDEO_SIZE,
     CONF_WEB_PORT,
     DEFAULT_CALL_BUDGET,
     DEFAULT_CALL_COOLDOWN,
+    DEFAULT_CALL_COOLDOWN_MIN,
     DEFAULT_CONVERSATION_SECONDS,
     DEFAULT_DOOR_HOLD_INTERVAL,
     DEFAULT_LIVE_VIEW_SECONDS,
@@ -244,6 +248,7 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     hub.probe_interval = float(entry.options.get(CONF_PROBE_INTERVAL, PROBE_INTERVAL))
     hub.quick_replies = quick_replies(entry)
     hub.call_cooldown = float(entry.options.get(CONF_CALL_COOLDOWN, DEFAULT_CALL_COOLDOWN))
+    hub.call_cooldown_min = float(entry.options.get(CONF_CALL_COOLDOWN_MIN, DEFAULT_CALL_COOLDOWN_MIN))
     hub.capture_days = int(entry.options.get(CONF_CAPTURE_DAYS, 0))
     hub.capture.max_bytes = int(entry.options.get(CONF_CAPTURE_MAX_MB, DEFAULT_MAX_MB)) * 1024**2
     hub.capture_bundle_hours = int(entry.options.get(CONF_CAPTURE_BUNDLE_HOURS, DEFAULT_BUNDLE_HOURS))
@@ -258,6 +263,7 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     live.engine_id = entry.options.get(CONF_TRANSCRIPT_STT) or None
     live.cloud_ok = entry.options.get(CONF_TRANSCRIPT_CLOUD_OK, False)
     live.interim = entry.options.get(CONF_TRANSCRIPT_INTERIM, True)
+    live.use_vad = entry.options.get(CONF_TRANSCRIPT_VAD, True)
     live.vad_ms = int(entry.options.get(CONF_TRANSCRIPT_VAD_MS, DEFAULT_TRANSCRIPT_VAD_MS))
     live.keep_days = hub.transcript_days
     url = (entry.options.get(CONF_SPEAKER_ID_URL) or "").strip()
@@ -279,6 +285,7 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     size = entry.options.get(CONF_VIDEO_SIZE)
     hub.video_size = tuple(int(part) for part in size.split("x")) if size in VIDEO_SIZES else None
     hub.video_fps = int(entry.options.get(CONF_VIDEO_FPS, DEFAULT_VIDEO_FPS))
+    hub.video_key_seconds = float(entry.options.get(CONF_VIDEO_KEY_SECONDS, 0))
     rate = str(entry.options.get(CONF_VIDEO_BITRATE, "auto"))
     hub.video_bitrate = int(rate) if rate.isdigit() else None
     hold = float(min(entry.options.get(CONF_DOOR_HOLD, 0), MAX_DOOR_HOLD))

@@ -2,6 +2,73 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.5 - 2026-11-30
+
+Answers what 0.3.4 showed on a 6741W in one evening. Tested against the fake
+panel, with the voice detector Home Assistant 2026.11 ships, and with
+recordings from that 6741W. Not yet run on the panel itself.
+
+### Fixed
+
+- The live transcript wrote down "Yeah." when nobody spoke. The sound level
+  alone decided where an utterance starts, the line of a 6741W hisses, and
+  the engine made a word of some of the noise. Now the voice detector of
+  Home Assistant's Assist pipeline (microVAD) decides, and the sound level
+  only if that detector is not there, fails, or is switched off. An
+  utterance starts after 100 ms of voice in a row, its text is dropped if it
+  had less than 200 ms of voice in it, and a text that is a filler word
+  alone ("Yeah", "Okay", "Ja", "Hm", "Thank you", "Vielen Dank",
+  "Untertitel ...", punctuation) is dropped. The `transcribed` debug line
+  says how much voice there was and what was decided.
+- An RTSP client that was refused stayed connected. A card that asks again
+  every second on a new connection was counted as one more client each
+  time. A refused client is disconnected now.
+- The development environment installed pymicro-vad 2, whose calls Home
+  Assistant does not use. It is pinned to the version Home Assistant pins.
+
+### Changed
+
+- The slider **Live view timeout** acts on a live view that is up: its end
+  is its start plus the new value, earlier or later, and a value below the
+  time it has been up ends it at once. `sensor.*_live_view_ends` and the
+  switch follow at once.
+- One call carries at most the seconds of call per minute of the bus guard,
+  45 by default, and the panel takes no second call while one is up. So a
+  longer live view is not chained: it ends where the call has to, and the
+  sensor and the switch say so in `requested_seconds`, `granted_seconds` and
+  `limited_by`. Up to 0.3.4 it was cut without a word.
+- The pause after a call of our own follows the panel. A 6741W closes its
+  side of the call 0.3 s after the hang-up; from its last frame on that call
+  the next live view waits 5 s (new option **Pause once the panel has closed
+  the call**), not the 20 s of **Pause after a call of our own**, which stays
+  as the longest. `sensor.*_live_view_possible_again` has `ends_by`.
+- A call refused as busy right after a call of our own is tried again after
+  2 s and 4 s inside the switch-on, before the user is refused. It is still
+  no strike for the bus guard, and the guard's seconds of call per minute
+  are as before.
+
+### Added
+
+- Option **Ask for a key frame every** (0 to 10 s, 0 is off). A 6741W sends
+  a key frame every four seconds, and one half a second after a video
+  request that is sent again. With the option at 1 or 2 a browser that joins
+  late, or lost a packet, has its picture back sooner.
+- Each entry of `calls_of_our_own.recent`: `answer_ms`, `video_request_ms`,
+  `first_video_packet_ms`, `voice_request_ms` next to `first_video_ms` and
+  `first_audio_ms`, and `busy_retries`; `video.video_requests`.
+- Diagnostics, `history.live_transcript`: `voice_detector` and
+  `utterances_dropped`.
+- [Video settings](docs/video-settings.md): what size, frame rate and rate do
+  on a 6741W, measured, with two stills.
+
+### Notes
+
+- The time to the first picture, 2.4 to 3.0 s, and to the first sound, 5.6 s,
+  is the panel's: the video request is out 1.2 s after the switch-on, and
+  asking for the sound again does not bring it sooner. Nothing was changed
+  in the order of the requests.
+- The offer of the sound track in the RTSP description was not changed.
+
 ## 0.3.4 - 2026-11-29
 
 ### Fixed

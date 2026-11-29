@@ -1,6 +1,6 @@
 [project]
 name = "comelit-vip"
-version = "0.3.4"
+version = "0.3.5"
 description = "Home Assistant integration for Comelit ViP video door entry (door, ring, live view)"
 requires-python = ">=3.14.2"
 
@@ -17,13 +17,14 @@ dev = [
     "numpy",
     "ha-ffmpeg",
     # Requirements of the tts, conversation, assist_pipeline and
-    # assist_satellite components, which the Assist satellite builds on.
+    # assist_satellite components, which the Assist satellite builds on. The two
+    # audio packages at the versions Home Assistant pins: 2.x renamed the calls.
     "mutagen",
     "hassil",
     "home-assistant-intents",
     "gazetteer-matcher",
-    "pymicro-vad",
-    "pyspeex-noise",
+    "pymicro-vad==1.0.1",
+    "pyspeex-noise==1.0.2",
 ]
 
 [tool.ruff]

@@ -293,7 +293,8 @@ class ViperSession:
         self.tap: Callable[[str, int, bytes, bool, bool], None] | None = None
         # Frames that came on a call after we released it, and what to tell about each.
         self.late_frames = 0
-        self.on_late_frame: Callable[[], None] | None = None
+        # Called for a frame on a call we released; True if it is the panel's own end of that call.
+        self.on_late_frame: Callable[[bool], None] | None = None
         # Traffic nothing here asked for, without addresses: what kind, how often, the last few.
         self.unsolicited: deque[dict] = deque(maxlen=50)
         self.unsolicited_counts: dict[str, int] = {}
@@ -613,11 +614,12 @@ class ViperSession:
         # In the panel's own numbers, as for a connection that is gone: those are the ones it accepts.
         if packet.flags & FLAG_DATA:
             await self._ack_stray(packet)
-        if (packet.opcode == OP_RELEASE or packet.is_fin) and not conn.fin_answered:
+        closed = packet.opcode == OP_RELEASE or packet.is_fin
+        if closed and not conn.fin_answered:
             conn.fin_answered = True
             await self._ack_stray(packet, FLAG_FIN)
         if self.on_late_frame is not None:
-            self.on_late_frame()
+            self.on_late_frame(closed)
 
     async def _ack_stray(self, packet: CtpPacket, flags: int = FLAG_ACK) -> None:
         """Acknowledge data on a connection that is gone, in the panel's own terms.

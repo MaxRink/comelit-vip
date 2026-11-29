@@ -30,6 +30,7 @@ from .capture import DEFAULT_BUNDLE_HOURS, DEFAULT_MAX_MB, MAX_DAYS
 from .const import (
     CONF_CALL_BUDGET,
     CONF_CALL_COOLDOWN,
+    CONF_CALL_COOLDOWN_MIN,
     CONF_CAPTURE_BUNDLE_HOURS,
     CONF_CAPTURE_DAYS,
     CONF_CAPTURE_MAX_MB,
@@ -66,16 +67,19 @@ from .const import (
     CONF_TRANSCRIPT_DAYS,
     CONF_TRANSCRIPT_INTERIM,
     CONF_TRANSCRIPT_STT,
+    CONF_TRANSCRIPT_VAD,
     CONF_TRANSCRIPT_VAD_MS,
     CONF_TRANSCRIPTS,
     CONF_USER_SLOT,
     CONF_VIDEO_BITRATE,
     CONF_VIDEO_FPS,
     CONF_VIDEO_HD,
+    CONF_VIDEO_KEY_SECONDS,
     CONF_VIDEO_SIZE,
     CONF_WEB_PORT,
     DEFAULT_CALL_BUDGET,
     DEFAULT_CALL_COOLDOWN,
+    DEFAULT_CALL_COOLDOWN_MIN,
     DEFAULT_CONVERSATION_SECONDS,
     DEFAULT_DOOR_HOLD_INTERVAL,
     DEFAULT_LIVE_VIEW_SECONDS,
@@ -102,6 +106,7 @@ from .const import (
     MAX_PREVIEW_CLIP_SECONDS,
     MAX_PROBE_INTERVAL,
     MAX_RECONNECT_MAX,
+    MAX_VIDEO_KEY_SECONDS,
     MIN_CALL_BUDGET,
     MIN_KEEPALIVE_INTERVAL,
     MIN_LIVE_VIEW_SECONDS,
@@ -337,6 +342,8 @@ class ComelitVipOptionsFlow(OptionsFlow):
             for key in (
                 CONF_DOOR_HOLD,
                 CONF_CALL_COOLDOWN,
+                CONF_CALL_COOLDOWN_MIN,
+                CONF_VIDEO_KEY_SECONDS,
                 CONF_CAPTURE_DAYS,
                 CONF_CAPTURE_MAX_MB,
                 CONF_CAPTURE_BUNDLE_HOURS,
@@ -432,6 +439,7 @@ class ComelitVipOptionsFlow(OptionsFlow):
                     NumberSelectorConfig(min=300, max=1500, step=50, mode=NumberSelectorMode.SLIDER, unit_of_measurement="ms")
                 ),
                 vol.Optional(CONF_TRANSCRIPT_INTERIM, default=options.get(CONF_TRANSCRIPT_INTERIM, True)): BooleanSelector(),
+                vol.Optional(CONF_TRANSCRIPT_VAD, default=options.get(CONF_TRANSCRIPT_VAD, True)): BooleanSelector(),
                 vol.Optional(CONF_TRANSCRIPTS, default=options.get(CONF_TRANSCRIPTS, False)): BooleanSelector(),
                 vol.Optional(
                     CONF_TRANSCRIPT_DAYS, default=options.get(CONF_TRANSCRIPT_DAYS, DEFAULT_TRANSCRIPT_DAYS)
@@ -479,8 +487,20 @@ class ComelitVipOptionsFlow(OptionsFlow):
                 vol.Optional(CONF_VIDEO_BITRATE, default=options.get(CONF_VIDEO_BITRATE, "auto")): SelectSelector(
                     SelectSelectorConfig(options=VIDEO_BITRATES, mode=SelectSelectorMode.DROPDOWN)
                 ),
+                vol.Optional(CONF_VIDEO_KEY_SECONDS, default=options.get(CONF_VIDEO_KEY_SECONDS, 0)): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=MAX_VIDEO_KEY_SECONDS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
+                    )
+                ),
                 vol.Optional(
                     CONF_CALL_COOLDOWN, default=options.get(CONF_CALL_COOLDOWN, DEFAULT_CALL_COOLDOWN)
+                ): NumberSelector(
+                    NumberSelectorConfig(
+                        min=0, max=MAX_CALL_COOLDOWN, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
+                    )
+                ),
+                vol.Optional(
+                    CONF_CALL_COOLDOWN_MIN, default=options.get(CONF_CALL_COOLDOWN_MIN, DEFAULT_CALL_COOLDOWN_MIN)
                 ): NumberSelector(
                     NumberSelectorConfig(
                         min=0, max=MAX_CALL_COOLDOWN, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"

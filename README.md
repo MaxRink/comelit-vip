@@ -17,7 +17,8 @@ guide to [two-way talk](docs/two-way-talk.md), the
 [architecture](docs/architecture.md) with state and sequence diagrams of every
 flow, the upgrade notes for [0.3.0](docs/upgrade-0.3.0.md) and
 [0.3.1](docs/upgrade-0.3.1.md), [0.3.2](docs/upgrade-0.3.2.md) and
-[0.3.3](docs/upgrade-0.3.3.md), and the
+[0.3.3](docs/upgrade-0.3.3.md) and [0.3.5](docs/upgrade-0.3.5.md), the
+[video settings](docs/video-settings.md) as measured on a 6741W, and the
 [live test plan](docs/live-test-plan.md). The additions were tested against a
 fake panel, not yet against a real one.
 
@@ -373,6 +374,7 @@ your access point reports that the monitor joined the Wi-Fi.
 | Preview clip | 5 s | Length of the clip of a ring, 0 to 30. 0: picture only. |
 | Longest conversation of the satellite | 60 s | 10 to 85. |
 | Live transcript of what the visitor says | off | See [Live transcript](#live-transcript). |
+| Tell a voice from noise with the voice detector of Assist | on | Off: the sound level decides where an utterance starts. |
 | Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. |
 | Allow an engine that is not local | off | Without it a cloud engine is refused. |
 | Pause that ends an utterance | 500 ms | 300 to 1500. |
@@ -384,10 +386,12 @@ your access point reports that the monitor joined the Wi-Fi.
 | Saying something answers the ring | on | Off: replies are refused until the ring was answered. |
 | Volume of spoken text and sounds | 100 % | 10 to 400. Not for the live microphone. |
 | Live view without a ring | off | Allows calls of Home Assistant's own to the entrance. Kit mode only. |
-| Longest call to the entrance | 30 s | Such a call is hung up after this time, 10 to 120. |
-| Pause after a call of our own | 20 s | The next one is refused until the panel has let go of the last. 0 to 120. |
-| Picture size to ask for | 320x240 | Also 640x240, 640x480, 800x480. See [Picture quality](#picture-quality). |
-| Frame rate to ask for | 16 | 5 to 30. |
+| Longest call to the entrance | 30 s | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. |
+| Pause after a call of our own | 20 s | The longest the next one is refused. 0 to 120. |
+| Pause once the panel has closed the call | 5 s | The panel closes its side of a call a moment after the hang-up. The next live view waits this long from then, not the whole pause; busy is tried again after 2 s and 4 s. 0: always the whole pause. |
+| Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). |
+| Frame rate to ask for | 16 | 5 to 30. A 6741W sends 15.5 at most and does not honour 5. |
+| Ask for a key frame every | 0 s | 0 leaves it to the panel: one every four seconds. 1 or 2 gives a viewer that joins late its picture sooner. |
 | Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. |
 | Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). |
 | Time between the releases of a hold | 3 s | 1 to 10. |
@@ -594,15 +598,30 @@ responder.
   [`docs/intercom-view.yaml`](docs/intercom-view.yaml).
 
 **How it is made fast.** The entrance's sound is decoded and doubled to 16 kHz
-in one step on the event loop. A small energy detector finds where an
-utterance starts and ends; a pause of 500 ms ends it (option, 300 to 1500).
-The sound is streamed to the engine while it is still being spoken, with
-200 ms from before the first word, so that after the pause only the engine's
-own time is left. The engine is woken with a moment of silence when a ring or
+in one step on the event loop. The voice detector of Home Assistant's Assist
+pipeline (microVAD) finds where an utterance starts and ends; a pause of
+500 ms ends it (option, 300 to 1500). The sound is streamed to the engine
+while it is still being spoken, with 500 ms from before the detector heard
+the voice, so that after the pause only the engine's own time is left. The engine is woken with a moment of silence when a ring or
 a live view starts. An utterance is cut after 10 seconds. The diagnostics
 give the time from the end of speech to the text, as p50 and p95, under
 `history.live_transcript`; against the test engine the integration adds less
 than 50 ms.
+
+**Noise is not speech.** An entrance hisses, and a speech-to-text engine
+makes words of noise: "Yeah.", "Thank you.", "Untertitel der
+Amara.org-Community". Three things keep them out. An utterance starts only
+after 100 ms of voice in a row. Its text is dropped if it had less than
+200 ms of voice in it. And a text that is one of those filler words alone is
+dropped, so a visitor who says nothing but "Ja" is not written down either.
+The debug log of `satellite` has one line an utterance, with the milliseconds
+of voice, the detector's highest answer, and `kept` or why it was dropped;
+and one line a call, which tells a detector that heard nothing from an
+entrance where nobody spoke. The detector listens to telephone sound, 8 kHz,
+which is less than it was made for: a clear voice at the door is heard, a
+quiet one further away may not be. If a visitor who speaks is not written
+down, turn **Tell a voice from noise with the voice detector of Assist** off;
+then the sound level decides, as up to 0.3.4, with the three rules above.
 
 **Interim text.** Home Assistant's speech-to-text interface returns one result
 per utterance and has no partial results. So an utterance that goes on is
@@ -755,8 +774,8 @@ automation:
 
 ### Picture quality
 
-The panel's picture is small: 320x240 at about 12 frames a second, a key
-frame about every three seconds. It will never look like a modern camera.
+The panel's picture is small: 320x240 at about 16 frames a second, a key
+frame every four seconds. It will never look like a modern camera.
 Grey or coloured blocks and smeared areas are something else, though: that is
 a decoder fed with video it cannot follow. Since 0.3.2 the relay passes on
 only what decodes:
@@ -766,8 +785,9 @@ only what decodes:
   they are rubble.
 - **From a key frame.** A stream, and every viewer that joins, starts at a
   key frame, with the parameter sets in front of it. When a viewer joins, the
-  video request is sent again, which has been seen to bring a key frame
-  sooner. The protocol has no request for a key frame as such.
+  video request is sent again, which a 6741W answers with a key frame about
+  half a second later. The protocol has no request for a key frame as such.
+  See [video settings](docs/video-settings.md).
 - **Not after a loss.** If a packet is missing or out of order, the rest of
   that group of pictures is held back until the next key frame. The picture
   stands still for up to three seconds instead of breaking up.

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import random
+import struct
+from pathlib import Path
 
+import audioop
 import pytest
 from fake_panel import until
 from homeassistant.components import stt
@@ -12,6 +16,7 @@ from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from test_speak import UNIQUE_ID, _ringing, entry, panel  # noqa: F401
 
+from custom_components.comelit_vip import transcript
 from custom_components.comelit_vip.const import (
     BUS_EVENT,
     CONF_LIVE_TRANSCRIPT,
@@ -21,9 +26,11 @@ from custom_components.comelit_vip.const import (
     DOMAIN,
 )
 from custom_components.comelit_vip.diagnostics import async_get_config_entry_diagnostics
-from custom_components.comelit_vip.transcript import frame_energy, is_local, percentile
+from custom_components.comelit_vip.transcript import frame_energy, is_filler, is_local, percentile
 
 LOUD, QUIET = b"\xaa" * 160, b"\xd5" * 160
+# Three seconds with a few spoken words in the middle, from rhasspy/pymicro-vad (Apache-2.0), as 8 kHz A-law.
+SPEECH = (Path(__file__).parent / "data" / "speech.alaw").read_bytes()
 STT_DELAY = 0.1
 
 
@@ -46,15 +53,35 @@ class _Engine:
         await asyncio.sleep(STT_DELAY)
         if size < 16000:  # the silence that wakes the engine, or a click
             return stt.SpeechResult(None, stt.SpeechResultState.ERROR)
-        text = self.texts.pop(0) if self.texts else "…"
+        text = self.texts.pop(0) if self.texts else "und so weiter"
         return stt.SpeechResult(text, stt.SpeechResultState.SUCCESS)
 
 
 @pytest.fixture
-def engine(monkeypatch):
+def heard(monkeypatch):
+    """A speech-to-text engine behind the voice detector of the Assist pipeline, as in an installation."""
     engine = _Engine(["Guten Tag, ein Paket für Sie.", "Ich stelle es vor die Tür."])
     monkeypatch.setattr("homeassistant.components.stt.async_get_speech_to_text_engine", lambda hass, engine_id: engine)
     return engine
+
+
+@pytest.fixture
+def engine(heard, monkeypatch):
+    """The same without that detector: the sound level decides, so LOUD is speech. For how utterances are cut."""
+    monkeypatch.setattr(transcript, "_microvad", lambda: None)
+    return heard
+
+
+def _feed(hub, alaw: bytes) -> None:
+    for start in range(0, len(alaw), 160):
+        hub._on_call_audio(alaw[start : start + 160])
+
+
+def _hiss(seconds: float = 4.0) -> bytes:
+    """A quiet line with a loud burst of noise every second: what set the old detector off."""
+    noise = random.Random(1)
+    samples = [int(noise.gauss(0, 3000 if (number // 800) % 10 == 0 else 60)) for number in range(int(8000 * seconds))]
+    return audioop.lin2alaw(struct.pack(f"<{len(samples)}h", *samples), 2)
 
 
 def _on(hub, engine_id: str = "stt.faster_whisper"):
@@ -301,3 +328,118 @@ async def test_the_satellites_pipeline_is_not_doubled(hass, entry, panel, engine
 
     assert len(engine.calls) == 1
     assert [turn["text"] for turn in live.turns] == ["Vom Pipeline gehört."]
+
+
+# ---------------------------------------------------------------------- 0.3.5: a real voice detector
+def test_filler_words_alone_are_no_text():
+    for text in ("Yeah.", "Yes", " okay! ", "Ja.", "Hm", "Thank you.", "Vielen Dank.", ".", "…", "", "?!"):
+        assert is_filler(text), text
+    assert is_filler("Untertitel der Amara.org-Community") and is_filler("Untertitelung des ZDF, 2020")
+    for text in ("Ja, ich bin der Paketbote.", "Yeah, a parcel for you", "Danke, tschüss!", "Nein", "DHL"):
+        assert not is_filler(text), text
+
+
+async def test_noise_is_no_utterance(hass, entry, panel, heard):  # noqa: F811
+    """On a 6741W the line hisses. 0.3.4 cut that into utterances, and the engine answered some with "Yeah."."""
+    hub = entry.runtime_data
+    live = _on(hub)
+    heard.texts[:] = ["Yeah."] * 20
+    await _ringing(hub, panel)
+    await until(lambda: len(heard.calls) == 1)  # the engine was woken
+    hiss = _hiss()
+    assert max(frame_energy(hiss[start : start + 160]) for start in range(0, len(hiss), 160)) > 2000  # loud enough for 0.3.4
+
+    _feed(hub, hiss)
+    _pause(hub)
+    await asyncio.sleep(0.3)
+
+    assert len(heard.calls) == 1 and live.turns == [] and live.segments == 0
+    assert live.detector == "microvad"
+
+
+async def test_speech_is_heard_by_the_detector_of_the_assist_pipeline(hass, entry, panel, heard, caplog):  # noqa: F811
+    hub = entry.runtime_data
+    live = _on(hub)
+    await _ringing(hub, panel)
+    logging.getLogger("custom_components.comelit_vip.satellite").setLevel(logging.DEBUG)
+
+    with caplog.at_level(logging.DEBUG):
+        _feed(hub, _hiss(1.0) + SPEECH)
+        _pause(hub)
+        await until(lambda: len(live.turns) == 1)
+
+    assert live.turns[0]["text"] == "Guten Tag, ein Paket für Sie."
+    report = live.report()
+    assert report["voice_detector"] == "microvad" and report["utterances"] == 1
+    assert report["utterances_dropped"] == {"too little voice": 0, "a filler word alone": 0}
+    line = next(record.getMessage() for record in caplog.records if "transcribed" in record.getMessage())
+    assert "(microvad): kept" in line and "voice for" in line
+
+
+async def test_a_filler_word_alone_is_dropped(hass, entry, panel, heard, caplog):  # noqa: F811
+    hub = entry.runtime_data
+    live = _on(hub)
+    live.interim = True
+    heard.texts[:] = ["Yeah.", "Yeah.", "Yeah."]
+    await _ringing(hub, panel)
+    logging.getLogger("custom_components.comelit_vip.satellite").setLevel(logging.DEBUG)
+
+    with caplog.at_level(logging.DEBUG):
+        _feed(hub, _hiss(1.0) + SPEECH)
+        _pause(hub)
+        await until(lambda: live.dropped["a filler word alone"] == 1)
+
+    assert live.turns == [] and live.partial == "" and live.latest == ""
+    assert "dropped, a filler word alone" in caplog.text and "Yeah" not in caplog.text
+
+
+async def test_a_click_is_no_utterance_and_a_short_noise_is_dropped(hass, entry, panel, engine, caplog):  # noqa: F811
+    """Without the detector the sound level decides. A click starts nothing; a short burst is sent, and its text dropped."""
+    hub = entry.runtime_data
+    live = _on(hub)
+    engine.texts[:] = ["Yeah."]
+    await _ringing(hub, panel)
+    await until(lambda: len(engine.calls) == 1)
+    logging.getLogger("custom_components.comelit_vip.satellite").setLevel(logging.DEBUG)
+
+    _say(hub, 2)  # 40 ms
+    _pause(hub)
+    await asyncio.sleep(0.2)
+    assert len(engine.calls) == 1 and live.detector == "energy"
+
+    with caplog.at_level(logging.DEBUG):
+        _say(hub, 6)  # 120 ms: an utterance starts, with too little voice in it
+        _pause(hub)
+        await until(lambda: live.dropped["too little voice"] == 1)
+
+    assert live.turns == [] and "(energy): dropped, too little voice" in caplog.text
+
+
+async def test_without_the_detector_the_sound_level_decides(hass, entry, panel, heard, monkeypatch, caplog):  # noqa: F811
+    """The detector is Home Assistant's, not ours: if it is not there, or breaks, the transcript goes on without it."""
+    from homeassistant.components.assist_pipeline import audio_enhancer
+
+    hub = entry.runtime_data
+    live = _on(hub)
+    real = audio_enhancer.MicroVadSpeexEnhancer
+
+    class _Breaks(real):
+        def enhance_chunk(self, audio, timestamp_ms):
+            raise AttributeError("Process10ms")  # what a renamed call in the library looks like
+
+    monkeypatch.setattr(audio_enhancer, "MicroVadSpeexEnhancer", _Breaks)
+    await _ringing(hub, panel)
+    _say(hub, 40)
+    _pause(hub)
+    await until(lambda: len(live.turns) == 1)
+    assert live.detector == "energy" and caplog.text.count("the voice detector failed (AttributeError)") == 1
+
+    def _gone(*args):
+        raise ImportError("pymicro_vad")
+
+    monkeypatch.setattr(audio_enhancer, "MicroVadSpeexEnhancer", _gone)
+    live._reset_detector()
+    _say(hub, 40)
+    _pause(hub)
+    await until(lambda: len(live.turns) == 2)
+    assert live.detector == "energy" and "no voice detector from the Assist pipeline (ImportError)" in caplog.text
