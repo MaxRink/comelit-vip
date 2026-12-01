@@ -101,6 +101,15 @@ from .viper.call import TALK_SWITCHES
 from .viper.ctp import (
     CAUSE_ANSWERED_ELSEWHERE,
     CAUSE_BUSY,
+    OP_CAPABILITIES,
+    OP_INVITE,
+    OP_MEDIA_OFFER,
+    OP_MEDIA_REQUEST,
+    OP_REGISTER,
+    OP_REGISTER_RESPONSE,
+    OP_RELEASE,
+    OP_SETUP_ACK,
+    OP_VOICE_STATUS,
     OPCODE_NAMES,
     TAG_ENTRANCE,
     TAG_FLOOR_CALL,
@@ -114,6 +123,23 @@ from .viper.session import CtpConnection, ViperAuthError, ViperError, ViperPeerC
 from .viper.tasks import end_task
 
 _LOGGER = logging.getLogger(__name__)
+# What belongs to a call or to the registration. Outside of one it is a late frame, not a message of the panel.
+CALL_CONTROL = frozenset(
+    {
+        OP_INVITE,
+        OP_CAPABILITIES,
+        0x0007,
+        0x000A,
+        OP_SETUP_ACK,
+        OP_RELEASE,
+        OP_MEDIA_REQUEST,
+        OP_MEDIA_OFFER,
+        OP_REGISTER,
+        OP_REGISTER_RESPONSE,
+        0x0044,
+        OP_VOICE_STATUS,
+    }
+)
 _LINK, _CALL, _DOOR, _MEDIA = (debug.logger(name) for name in ("link", "call", "door", "media"))
 _SATELLITE, _SPEAKER = debug.logger("satellite"), debug.logger("speaker_id")
 
@@ -1156,6 +1182,8 @@ class ComelitVipHub:
         No layout of these bodies is known, so the event carries the hex and
         the two addresses, and nothing is decided from it here.
         """
+        if packet.opcode in CALL_CONTROL:
+            return  # a late frame of a call that is gone, not a message of its own; counted under unsolicited
         kind = PANEL_MESSAGES.get(packet.opcode, EVENT_PANEL_MESSAGE_OTHER)
         self.panel_messages[kind] = self.panel_messages.get(kind, 0) + 1
         _CALL.info("message of the panel outside a call: %s (opcode %#06x) from %s", kind, packet.opcode, packet.source)

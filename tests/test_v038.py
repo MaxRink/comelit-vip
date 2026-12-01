@@ -265,6 +265,10 @@ async def test_a_message_outside_a_call_is_an_event_with_its_body(hass, on, pane
         await panel.knock(opcode, connection=bytes((0x82, 0x22 + number)))
     # And on a connection nobody opened: data, not the start of one.
     await panel._send_ctp(b"\x05\x05", bytes.fromhex("0035") + b"\x01door", FLAG_DATA)
+    # A late frame of a call that is gone is none of these.
+    await panel._send_ctp(b"\x05\x06", bytes.fromhex("000e00"), FLAG_DATA)
+    await panel._send_ctp(b"\x05\x07", bytes.fromhex("00119802000000000000"), FLAG_DATA)
+    await until(lambda: hub.session.unsolicited_counts.get("ctp") == 3)
     await until(lambda: len(events) == 6)
 
     assert [event.data["type"] for event in events] == [
