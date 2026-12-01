@@ -125,6 +125,8 @@ class FakePanel:
         self.log: list[str] = []
         # Every step of a call the client placed, in the order it came: for the order of its frames.
         self.wire: list[str] = []
+        # The body of every frame of a call the client placed.
+        self.call_bodies: list[bytes] = []
         self.channels: dict[int, str] = {}
         self.ctpp_handle: int | None = None
         self.registrations = 0
@@ -492,6 +494,7 @@ class FakePanel:
         """Play the panel's half of an outgoing video call, answering on the peer of the client's connection."""
         answer = peer_connection_id(packet.connection)
         request = parse_media_request(packet.body)
+        self.call_bodies.append(packet.body)
         self.wire.append(
             {OP_INVITE: "invite", OP_CAPABILITIES: f"capabilities {packet.body.hex()}", OP_SETUP_ACK: "answer"}.get(
                 packet.opcode

@@ -25,7 +25,8 @@ flow, the [protocol reference](docs/protocol.md), the
 Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
 [0.3.0](docs/upgrade-0.3.0.md), [0.3.1](docs/upgrade-0.3.1.md),
 [0.3.2](docs/upgrade-0.3.2.md), [0.3.3](docs/upgrade-0.3.3.md),
-[0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md). There is no
+[0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md),
+[0.3.7](docs/upgrade-0.3.7.md). There is no
 note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11.
 
 The additions are tested against a fake panel. On real hardware one
@@ -525,7 +526,7 @@ flat, under the key in the last column.
 | Live view | Longest call to the entrance in seconds | 30 | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. | `live_view_seconds` |
 | Live view | Sound in the live view | on | The call of the **Live view** switch opens the sound: you hear the entrance and can talk. Off: picture only. A snapshot and a grabbed video are always silent. | `live_view_sound` |
 | Picture | Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). | `video_size` |
-| Picture | Frame rate to ask for | 16 | 5 to 30. A 6741W sends 15.5 at most and does not honour 5. | `video_fps` |
+| Picture | Frame rate to ask for | 16 | 1 to 30. A 6741W sends 15.5 at most and does not honour 5. | `video_fps` |
 | Picture | Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. | `video_bitrate` |
 | Advanced: picture | Ask for a key frame every | 0 s | 0 leaves it to the panel: one every four seconds. 1 or 2 gives a viewer that joins late its picture sooner. 0 to 10. | `video_key_frame_seconds` |
 | Talking and speech | Quick replies, one per line | three German sentences | At most eight. Each becomes a button. A single `-` means none. | `quick_replies` |
@@ -555,7 +556,7 @@ flat, under the key in the last column.
 | Advanced: troubleshooting and experiments | Protocol trace also to a file | off | Also writes `comelit_vip/trace-<time>.log` in the configuration folder. | `trace_file` |
 | Advanced: troubleshooting and experiments | Debug capture: largest size on disk | 2048 MB | The oldest hours go first. 50 to 20000. | `capture_max_mb` |
 | Advanced: troubleshooting and experiments | Debug bundle: hours of capture to include | 24 | 0 leaves it out. Up to 168. | `capture_bundle_hours` |
-| Advanced: troubleshooting and experiments | Experiment switches for calls of our own | empty | One line of switches that changes how every call of our own is set up. Empty is the call of 0.3.5. See [the experiment plan](docs/experiment-plan-audio-start.md). | `experiment` |
+| Advanced: troubleshooting and experiments | Experiment switches for calls of our own | empty | One line of switches that changes how every call of our own is set up. Empty is the call of 0.3.5. From 0.3.7 also the talk buffer (`talk_200`), which holds on an answered ring too. See [the experiment plan](docs/experiment-plan-audio-start.md) and [the upgrade note](docs/upgrade-0.3.7.md). | `experiment` |
 | Connection | RTSP port | 8554 | Port the built in relay listens on. | `rtsp_port` |
 | Connection | Let other devices reach the stream | off | Bind every interface instead of loopback. | `expose_stream` |
 | Connection | Address other devices should use (for example for Frigate) | detected | Host to advertise in `camera.attributes.stream_url`. | `rtsp_host` |

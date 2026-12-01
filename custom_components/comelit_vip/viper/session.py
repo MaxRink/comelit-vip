@@ -164,6 +164,8 @@ class CtpConnection:
         # The handle the panel wants our audio on, from its own audio request.
         self.tx_handle: int | None = None
         self.tx_ready = asyncio.Event()
+        # Called with every data packet that comes on this connection, before anything waits for it.
+        self.on_packet: Callable[[CtpPacket], None] | None = None
 
     async def send(self, body: bytes, flags: int = FLAG_DATA) -> None:
         """Send a packet on this connection."""
@@ -203,6 +205,8 @@ class CtpConnection:
         if self.auto_ack and (packet.body or packet.flags == FLAG_DATA):
             await self.ack(packet)
         self._note_media_request(packet)
+        if self.on_packet is not None and packet.body:
+            self.on_packet(packet)
         self.inbox.put_nowait(packet)
 
     def _note_media_request(self, packet: CtpPacket) -> None:

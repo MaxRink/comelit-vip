@@ -32,7 +32,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from .viper.ctp import describe_body, parse_ctp_packet
+from .viper.ctp import OPCODE_NAMES, describe_body, parse_ctp_packet
 from .viper.frames import MGMT_HANDLE, parse_mgmt
 from .viper.wire import describe_frame, scrub
 
@@ -42,18 +42,7 @@ DEFAULT_MAX_MB = 2048
 MAX_DAYS = 14
 DEFAULT_BUNDLE_HOURS = 24
 MAX_PENDING = 200_000  # lines waiting to be written; more are dropped and counted
-_OPCODES = {
-    0x0001: "invite",
-    0x0003: "capabilities",
-    0x000C: "answer",
-    0x000E: "release",
-    0x0011: "media request",
-    0x0020: "open actuator",
-    0x002D: "open door",
-    0x0040: "register",
-    0x0041: "register response",
-    0x0070: "voice status",
-}
+_OPCODES = OPCODE_NAMES
 _TEXT_KEYS = ("text", "partial", "turns", "heard", "said")
 _MGMT = {"cdab0100": "open", "cdab0200": "open ack", "ef010300": "close", "ef010400": "close ack"}
 _FLAGS = {0x00: "ack", 0x20: "fin", 0x40: "data", 0x60: "data, fin", 0xC0: "open"}

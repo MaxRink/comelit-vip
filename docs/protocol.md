@@ -1,7 +1,7 @@
 # Protocol reference
 
 Version 0.3.7, 2026-12-01. The status columns describe the integration as
-of 0.3.6.
+of 0.3.6; where 0.3.7 changed a row, the row says so.
 
 What is known of the ViP protocol on TCP 64100, in one place: the framing,
 the CTP packet, every known opcode, the release causes, and the event codes
@@ -159,7 +159,7 @@ Direction: **C>P** client to panel, **P>C** panel to client. Status, as of
 | `0x000C` | `connect` | `OP_SETUP_ACK`, sent as `ANSWER` | both | sent to answer a ring; handled as "call accepted" and as the confirmation of an answer | wire, engine |
 | `0x000E` | `release` | `OP_RELEASE` | both | sent to hang up; handled with its cause | wire, engine |
 | `0x0011` | `mediareq` | `OP_MEDIA_REQUEST` | both | sent for video and sound; the panel's own request for sound is handled | wire, engine |
-| `0x0012` | `mediaoffer` | none | both in the engine | not implemented | engine |
+| `0x0012` | `mediaoffer` | `OP_MEDIA_OFFER` | both in the engine | from 0.3.7: received ones are parsed, logged and timed; sent only by the experiment switches `send_offer` and `answer_offer` | engine |
 | `0x0020` | `setoutput` | `OP_OPEN_ACTUATOR` | C>P | sent for an actuator button | wire, engine |
 | `0x002D` | `opendoor_onconn`, `opendoor_bcast` | `OP_OPEN_DOOR` | C>P; the engine also handles a received one | sent, on a connection of its own and inside an answered call | wire, engine |
 | `0x0035` | `doorstatus` | none | P>C expected | not implemented | engine |

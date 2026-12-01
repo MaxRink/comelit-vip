@@ -34,6 +34,7 @@ from homeassistant.helpers import entity_registry as er
 
 from .assist_satellite import _PCM, alaw_to_pcm16k
 from .const import EVENT_TRANSCRIPT_SEGMENT
+from .speech import Upsampler
 
 if TYPE_CHECKING:
     from .hub import ComelitVipHub
@@ -137,6 +138,7 @@ class LiveTranscript:
 
     def __init__(self, hub: ComelitVipHub) -> None:
         self.hub = hub
+        self._upsample = Upsampler(alaw_to_pcm16k)
         self.enabled = False
         self.engine_id: str | None = None  # an stt entity; None takes the satellite's pipeline
         self.cloud_ok = False
@@ -367,7 +369,7 @@ class LiveTranscript:
         """Take 20 ms of the entrance's sound. Cheap, on the event loop; only the engine's work is elsewhere."""
         if not self.enabled or self.hub.conversation_active:
             return  # off; or the satellite's pipeline is listening and hands us the text
-        pcm = alaw_to_pcm16k(alaw)
+        pcm = self._upsample(alaw, filtered=self.hub.experiment.get("stt_resample") == "filtered")
         likely = self._voice(alaw, pcm)
         self._heard["ms"] += FRAME_MS
         self._heard["voice_ms"] += FRAME_MS if likely >= VOICE_START else 0
