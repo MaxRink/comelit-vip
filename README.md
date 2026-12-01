@@ -40,7 +40,7 @@ combination was tried: a 6741W in Kit mode. See [Hardware](#hardware).
 | `assist_satellite.*_entrance` | The entrance as an Assist satellite: announce, start a conversation, ask a question. |
 | `select.*_assistant`, `select.*_finished_speaking_detection` | The satellite's pipeline, and how long a pause ends a sentence. |
 | `switch.*_responder_mode` | Lets the satellite answer a ring for a conversation. Off by default. |
-| `button.*` (quick replies) | One per quick reply. Says it at the entrance during a ring or call. |
+| `button.*` (quick replies) | One per quick reply, named after its text, so its entity id comes from the text. Says it at the entrance during a ring or call. |
 | `button.*_hang_up` | Hangs up the call Home Assistant answered or placed. |
 | `event.*_doorbell` | `ring` for a visitor at an entrance panel, `floor_call` for the bell at your flat door, `internal_call` for any other call. Then `answered` if Home Assistant took it. At the end `missed_call` or `answered_elsewhere` if it did not, and always `call_ended`. Also on the bus as `comelit_vip_event`. |
 | `sensor.*_call` | `idle`, `ringing`, `answered` or `live_view`. Its attribute `recent_calls` holds the last 20 calls. |
@@ -1077,10 +1077,14 @@ Two blueprints and a dashboard view are shipped. They are yours to change.
 - [`responder.yaml`](blueprints/automation/comelit_vip/responder.yaml): see
   [Responder mode](#responder-mode-the-satellite-answers-for-you).
 - [`docs/intercom-view-generic.yaml`](docs/intercom-view-generic.yaml): a
-  dashboard of two views. "Türklingel" has video, sound and microphone
-  through the WebRTC Camera card, the live view switch and its duration,
-  Annehmen, Auflegen, Tür öffnen, the quick replies, an announcement field,
-  the door and the transcript. "Technik" has what is measured: the times of
+  dashboard of two views. "Türklingel" has a section for the entrance door
+  ("Haustür") and one for the flat door ("Wohnungstür"). The entrance shows
+  video, sound and microphone through the WebRTC Camera card, at 4:3, only
+  while somebody rings, a call is up or the live view runs. At rest it
+  shows the last still, and a tap on it switches the live view on. Below
+  are a status line, Annehmen, Auflegen, Tür öffnen, the live view switch
+  and its duration, the quick replies as their button entities, an
+  announcement field, the record of door releases and the transcript. "Technik" has what is measured: the times of
   the last live view, the bus guard, the capture, the timing experiments.
   [`docs/intercom-view.yaml`](docs/intercom-view.yaml) is the same with the
   German entity ids of one installation.
