@@ -200,6 +200,7 @@ async def test_the_prebuffer_gathers_after_the_sound_ran_out(hass, on, panel):  
     call.talk(MIC)  # 60 ms: now it starts, and runs to its end
     await until(lambda: call._talk_depth[0] == 3)
     await until(lambda: call.talk_underruns == 1)
+    await until(lambda: parse_rtp_packet(panel.talk_frames[-1]).payload == TALK_SILENCE)
     sent = [parse_rtp_packet(frame).payload for frame in panel.talk_frames]
     assert sent.count(MIC) == 3 and sent[-1] == TALK_SILENCE
     assert call.talk_report()["prebuffer_ms"] == 60 and call.talk_report()["waiting_ms_max"] == 60

@@ -57,7 +57,8 @@ picture stands still until the next key frame, here 0.2 to 0.35 s each time.
 
 The panel sends about 15.5 pictures a second and no more: 16 and 30 give the
 same. It does not honour 5: it sent 12.3 a second, at a higher rate, with
-six times the loss. Leave it at 16. Values between 5 and 16 are untested.
+six times the loss. Leave it at 16. Values between 5 and 16 are untested, and so are those
+below 5, which the form takes from 0.3.7.
 
 ## Rate field of the video request
 
