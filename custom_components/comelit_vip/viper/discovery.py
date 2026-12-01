@@ -10,14 +10,22 @@ INFO_REQUEST = b"INFO" + b"\x00" * 8
 
 MODEL_NAMES = {
     "MSVF": "6741W Mini hands-free Wi-Fi",
-    "MSVU": "6741W/6701W Mini hands-free Wi-Fi",
+    "MSVU": "6741W Mini hands-free Wi-Fi",
     "MnWi": "6742W Mini ViP Wi-Fi",
     "MxWi": "6842W Maxi ViP Wi-Fi",
     "Vist": "Visto Wi-Fi ViP",
+    "VstE": "Visto Ethernet ViP",
+    "VSSE": "Visto Ethernet ViP",
     "Extd": "1456 ViP gateway",
+    "ExBM": "1456 ViP gateway",
     "ExtS": "1456S ViP gateway",
+    "ExBS": "1456S ViP gateway",
     "HSrv": "Comelit Hub",
 }
+
+
+# The models this integration was run against on a real device. See docs/hardware-matrix.md.
+TESTED_MODELS = frozenset({"MSVF"})
 
 
 @dataclass(slots=True, frozen=True)

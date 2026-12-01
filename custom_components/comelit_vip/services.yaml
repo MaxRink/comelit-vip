@@ -246,3 +246,13 @@ stop_timing_experiment:
       selector:
         config_entry:
           integration: comelit_vip
+report_capability:
+  fields:
+    device_id:
+      selector:
+        device:
+          integration: comelit_vip
+    entry_id:
+      selector:
+        config_entry:
+          integration: comelit_vip

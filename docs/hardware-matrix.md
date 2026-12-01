@@ -179,3 +179,19 @@ To move a row from untested to tested, open an issue with:
    picture, and whether sound works after an answer;
 5. a debug bundle if something fails. Look through it first: it holds your
    ViP addresses and door names.
+
+## Reporting another model
+
+From 0.3.8 the action `comelit_vip.report_capability` writes what the
+connected panel showed of itself to
+`/config/comelit_vip/reports/capability-<date>-<time>.json` and a short
+`.md` next to it: model id, firmware, the capability bytes of the last call
+(`0x0003`, sent and received), whether a media offer (`0x0012`) arrived and
+what it named, what video was granted against what was asked for, the mode
+and where it comes from, and how many messages came outside a call. It
+sends nothing to the panel. It holds no token and no address of the
+installation; a media offer names an address of the panel's own network.
+
+To add a row here: place one live view with sound (or take one ring), run
+the action, and attach the `.md` to an issue together with the exact
+firmware string.

@@ -136,9 +136,12 @@ EXPERIMENT_DEFAULTS: dict = {
     "talk_buffer_ms": TALK_BUFFER_MS,
     # After the microphone's sound ran out: wait for this much before sending it again. Also on an answered ring.
     "talk_prebuffer_ms": 0,
+    # 0.3.8. A voice status "off" from the panel (the handset's talk key) silences what we say until it says
+    # "on" again. Also on an answered ring. Off: the panel's voice status is only noted, as in 0.3.7.
+    "follow_panel_voice": False,
 }
 # The switches that only shape our own sound and put nothing new on the wire: they hold on a ring too.
-TALK_SWITCHES = ("talk_buffer_ms", "talk_prebuffer_ms")
+TALK_SWITCHES = ("talk_buffer_ms", "talk_prebuffer_ms", "follow_panel_voice")
 ORDERS = ("together", "voice_first", "video_first", "voice_only")
 BACKCHANNELS = ("on_request", "after_first_audio", "off")
 FILLS = ("silence", "noise")
@@ -226,6 +229,8 @@ class VideoCall:
         # What the panel said about the media besides its own request: offers, and its voice status.
         self.media_offers: list[dict] = []
         self.panel_voice_at: float | None = None
+        self.panel_voice: bool | None = None  # the panel's last voice status; None: it sent none
+        self.panel_muted = False  # it said "off", and the switch follow_panel_voice has us keep quiet
         self.capabilities_sent = b""
         self.capabilities_received = b""
         self._offered = False
@@ -493,8 +498,15 @@ class VideoCall:
         now = asyncio.get_running_loop().time()
         if packet.opcode == OP_CAPABILITIES and not self.capabilities_received:
             self.capabilities_received = packet.body
-        elif packet.opcode == OP_VOICE_STATUS and self.panel_voice_at is None:
-            self.panel_voice_at = now
+        elif packet.opcode == OP_VOICE_STATUS and len(packet.body) >= 13:
+            self.panel_voice_at = self.panel_voice_at or now
+            self.panel_voice = bool(packet.body[12])
+            self.panel_muted = self.x["follow_panel_voice"] and not self.panel_voice
+            self.log.debug("the panel's voice status: %s", "on" if self.panel_voice else "off")
+            if self.panel_muted:
+                # What waited is not said later, into a conversation that has moved on.
+                self._talk_buffer.clear()
+                self._speech.clear()
         offer = parse_media_offer(packet.body)
         if offer is None:
             return
@@ -548,7 +560,7 @@ class VideoCall:
     # ------------------------------------------------------------------ talk-back
     def talk(self, alaw: bytes) -> None:
         """Take G.711 A-law for the entrance's speaker. Dropped unless the call was answered."""
-        if not self.voice or self._closed or self.x["mute"]:
+        if not self.voice or self._closed or self.x["mute"] or self.panel_muted:
             return
         self.talk_received += len(alaw)
         self._talk_buffer += alaw
@@ -559,7 +571,7 @@ class VideoCall:
 
     def say(self, alaw: bytes) -> None:
         """Queue G.711 A-law speech, a whole sentence at a time. It is said before anything from a microphone."""
-        if not self.voice or self._closed or self.x["mute"]:
+        if not self.voice or self._closed or self.x["mute"] or self.panel_muted:
             return
         if not self._speech:
             self.speech_started_at = None  # a new utterance: timed from its first frame
@@ -869,6 +881,7 @@ class VideoCall:
             },
             "media_offers": [{**offer, "at": None, "ms": ms(offer["at"])} for offer in self.media_offers],
             "talk": self.talk_report(),
+            "panel_voice": self.panel_voice,
             "video_rate": {"before_sound": rate(self._rate[False]), "with_sound": rate(self._rate[True])},
             "key_frames": {
                 "count": len(keys),

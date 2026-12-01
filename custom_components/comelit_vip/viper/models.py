@@ -51,6 +51,7 @@ class PanelConfig:
     entrances: list[tuple[str, str]] = field(default_factory=list)  # (name, address)
     doors: list[Door] = field(default_factory=list)
     actuators: list[Actuator] = field(default_factory=list)
+    switchboards: list[tuple[str, str]] = field(default_factory=list)  # (name, address): the porter's
     raw: dict = field(default_factory=dict)
 
     @property
@@ -66,6 +67,10 @@ class PanelConfig:
     def is_entrance(self, address: str) -> bool:
         """Return whether ``address`` is one of this apartment's entrances."""
         return any(address == entrance for _name, entrance in self.entrances)
+
+    def is_switchboard(self, address: str) -> bool:
+        """Return whether ``address`` is a switchboard of the address book: the porter, user code *240."""
+        return any(address == switchboard for _name, switchboard in self.switchboards)
 
     def entrance_name(self, address: str) -> str | None:
         """Return the installer's name for the entrance at ``address``."""
@@ -84,6 +89,9 @@ class PanelConfig:
                 "apt-subaddress": self.apt_subaddress,
                 "user-parameters": {
                     "entrance-address-book": [{"name": name, "apt-address": address} for name, address in self.entrances],
+                    "switchboard-address-book": [
+                        {"name": name, "apt-address": address} for name, address in self.switchboards
+                    ],
                     "opendoor-address-book": [
                         {
                             "id": door.id,
@@ -155,6 +163,11 @@ class PanelConfig:
             entrances=entrances,
             doors=doors,
             actuators=actuators,
+            switchboards=[
+                (_text(e.get("name")), _address(e.get("apt-address")))
+                for e in map(_table, _rows(params.get("switchboard-address-book")))
+                if _address(e.get("apt-address"))
+            ],
             raw=_table(resp),
         )
 

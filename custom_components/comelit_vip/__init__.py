@@ -28,6 +28,7 @@ from .const import (
     CONF_CONVERSATION_SECONDS,
     CONF_DOOR_HOLD,
     CONF_DOOR_HOLD_INTERVAL,
+    CONF_ENTRANCE,
     CONF_EXPERIMENT,
     CONF_EXPOSE_STREAM,
     CONF_KEEPALIVE_INTERVAL,
@@ -104,6 +105,7 @@ from .const import (
     SERVICE_HANGUP,
     SERVICE_NOTE_VISITOR,
     SERVICE_QUICK_REPLY,
+    SERVICE_REPORT_CAPABILITY,
     SERVICE_RING_ACTION,
     SERVICE_RUN_EXPERIMENT,
     SERVICE_SPEAK,
@@ -245,6 +247,7 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     hub.record_path = entry.options.get(CONF_RECORD_PATH) or default_record_path(hub.hass)
     hub.rtsp_host = entry.options.get(CONF_RTSP_HOST) or None
     hub.mode_option = entry.options.get(CONF_MONITOR_MODE, MODE_AUTO)
+    hub.entrance_option = entry.options.get(CONF_ENTRANCE, "")
     keepalive = entry.options.get(CONF_KEEPALIVE_INTERVAL)
     hub.keepalive_option = float(keepalive) if keepalive else None
     reconnect = entry.options.get(CONF_RECONNECT_MAX)
@@ -440,6 +443,11 @@ def _register_services(hass: HomeAssistant) -> None:
         _run_experiment,
     )
     _action(SERVICE_STOP_EXPERIMENT, TARGET_SCHEMA, _stop_experiment)
+
+    async def _report_capability(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
+        return await hub.async_report_capability()
+
+    _action(SERVICE_REPORT_CAPABILITY, TARGET_SCHEMA, _report_capability)
     _action(
         SERVICE_RING_ACTION,
         TARGET_SCHEMA.extend(

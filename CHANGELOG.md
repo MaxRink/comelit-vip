@@ -2,6 +2,56 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.8 - 2026-12-02
+
+The panel beyond the one call: several entrances, the porter's switchboard,
+a mode that is asked and not guessed, messages outside a call, and a report
+for owners of other models. Tested against the fake panel only. See
+`docs/upgrade-0.3.8.md`.
+
+### Added
+
+- With several entrances a select **Entrance** chooses the one the live
+  view and a call of our own go to; with one, nothing changes (#42).
+- A call from an address of the switchboard address book is
+  `switchboard_call`; the origin of every call that is not from an entrance
+  is in the log (#41, #58).
+- `call_ended` carries `outcome` and `reason` (#35).
+- The switch `follow_panel_voice`: a voice status "off" from the panel
+  silences what we say. Off by default; the status is always noted (#35).
+- Messages of the panel outside a call (door status 0x0035, fire alert
+  0x0086, virtual input 0x0087, door and output commands of other units,
+  capture 0x0050 to 0x0052, anything else) fire `event.*_panel_message` and
+  `comelit_vip_event` with the body in hex, and are counted in the
+  diagnostics (#29, #31, #34).
+- The action `comelit_vip.report_capability` (#56).
+- One warning in the log for a model this integration was never run on
+  (#47, #51). Model names for `ExBM`, `ExBS`, `VstE`, `VSSE`.
+- `reachable`, `registration` and `registration_failures` on the link
+  sensors and in the diagnostics (#36, #58).
+
+### Changed
+
+- A Building mode that is only inferred from `pm-always-on` no longer
+  refuses a live view before the panel was asked; the panel's cause is
+  reported. A Building mode set in the options refuses at once, as before
+  (#43, #45).
+- The mode option reads Kit mode (S3-1 ON) and Building mode (S3-1 OFF) (#54).
+- `MSVU` is no longer called 6701W: that is a two-wire monitor (#46, #52).
+
+### Not done, and why
+
+- More release causes than 0, 8 and 10: the app has fifteen names, their
+  numbers are not known. Call diversion: no message for it is known.
+- Actuators on, off and automatic, and the panel's own call buttons: the
+  body of an output set with a state, and the transport of
+  `get-call-buttons-actions`, are not established.
+- The monitor's own key presses (0x1000): internal to the engine, never on
+  the wire.
+- A door sensor from 0x0035: its body is not known; the event carries it.
+- Refusing door and actuator commands in Building mode: the vendor's
+  statement is not verified, and the panel's own answer is reported already.
+
 ## 0.3.7 - 2026-12-01
 
 What the reading of the vendor app and its engine (2026-11-30) gave, as

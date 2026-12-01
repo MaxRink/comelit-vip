@@ -63,7 +63,7 @@ PRESETS: dict[str, dict] = {
     "talk_200": {"talk_buffer_ms": 200},
     "talk_200_prebuffer": {"talk_buffer_ms": 200, "talk_prebuffer_ms": 40},
 }
-_BOOLS = ("send_answer", "udpm_late", "nudges", "mute", "sound", "answer_offer", "send_offer", "tts_8k")
+_BOOLS = ("send_answer", "udpm_late", "nudges", "mute", "sound", "answer_offer", "send_offer", "tts_8k", "follow_panel_voice")
 _CHOICES = {"order": ORDERS, "backchannel": BACKCHANNELS, "fill": FILLS, "stt_resample": ("repeat", "filtered")}
 _NUMBERS = {
     "video_delay_ms": (0, 5000),

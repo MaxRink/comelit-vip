@@ -46,6 +46,10 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Comelit
             "pm_always_on": hub.pm_always_on,
         },
         "server_info": async_redact_data(hub.server_info or {}, REDACT),
+        "model_id": hub.model_id,
+        "messages_outside_a_call": dict(hub.panel_messages),
+        "registration_failures": hub.registration_failures,
+        "reachable": hub.reachability,
         "call_state": hub.call_state,
         "history": hub.history(),
         "logging": {

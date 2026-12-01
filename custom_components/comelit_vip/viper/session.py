@@ -37,6 +37,7 @@ from .ctp import (
     OP_REGISTER_RESPONSE,
     OP_RELEASE,
     OP_SETUP_ACK,
+    OPCODE_NAMES,
     CtpPacket,
     build_ctp_packet,
     describe_body,
@@ -302,6 +303,8 @@ class ViperSession:
         # Traffic nothing here asked for, without addresses: what kind, how often, the last few.
         self.unsolicited: deque[dict] = deque(maxlen=50)
         self.unsolicited_counts: dict[str, int] = {}
+        # Called with a message that belongs to no call of ours: door status, fire alert, another unit's commands.
+        self.on_out_of_call: Callable[[CtpPacket], None] | None = None
         self._registration: CtpConnection | None = None
         self._tearing_down = False
 
@@ -580,6 +583,7 @@ class ViperSession:
             return
         self.log.debug("CTP packet for unknown connection %s", packet.connection.hex())
         self._note_unsolicited("ctp", self._ctp_facts(packet))
+        self._report_out_of_call(packet)
         if packet.flags & FLAG_DATA:
             await self._ack_stray(packet)
 
@@ -587,7 +591,16 @@ class ViperSession:
         """Describe a packet without its addresses: opcode, flags, size, and whether it was meant for us."""
         opcode = f"{packet.opcode:#06x}" if packet.opcode is not None else "none"
         ours = "for us" if packet.destination == self.source else "not for us"
-        return f"opcode {opcode}, flags {packet.flags:#04x}, {len(packet.body)} bytes, {ours}"
+        name = f", {OPCODE_NAMES[packet.opcode]}" if packet.opcode in OPCODE_NAMES else ""
+        return f"opcode {opcode}, flags {packet.flags:#04x}, {len(packet.body)} bytes, {ours}{name}"
+
+    def _report_out_of_call(self, packet: CtpPacket) -> None:
+        if self.on_out_of_call is None or packet.opcode is None:
+            return
+        try:
+            self.on_out_of_call(packet)
+        except Exception:
+            self.log.exception("out-of-call callback failed")
 
     def _note_unsolicited(self, kind: str, detail: str) -> None:
         """Count traffic nothing here asked for. No addresses are kept."""
@@ -691,6 +704,7 @@ class ViperSession:
         if packet.opcode != OP_INVITE:
             self.log.info("inbound CTP connection with opcode %s from %s", packet.opcode, packet.source)
             self._note_unsolicited("ctp_open", self._ctp_facts(packet))
+            self._report_out_of_call(packet)
             with contextlib.suppress(ViperError, OSError, ValueError):
                 await conn.handle_incoming(packet)
             return

@@ -162,7 +162,7 @@ Direction: **C>P** client to panel, **P>C** panel to client. Status, as of
 | `0x0012` | `mediaoffer` | `OP_MEDIA_OFFER` | both in the engine | from 0.3.7: received ones are parsed, logged and timed; sent only by the experiment switches `send_offer` and `answer_offer` | engine |
 | `0x0020` | `setoutput` | `OP_OPEN_ACTUATOR` | C>P | sent for an actuator button | wire, engine |
 | `0x002D` | `opendoor_onconn`, `opendoor_bcast` | `OP_OPEN_DOOR` | C>P; the engine also handles a received one | sent, on a connection of its own and inside an answered call | wire, engine |
-| `0x0035` | `doorstatus` | none | P>C expected | not implemented | engine |
+| `0x0035` | `doorstatus` | none | P>C expected | from 0.3.8: outside a call it fires the event `door_status` with the body in hex; not decoded | engine |
 | `0x0040` | `register_req` | `OP_REGISTER` | C>P | sent | wire, engine |
 | `0x0041` | `register_res` | `OP_REGISTER_RESPONSE` | P>C | handled; a repeated one is taken as a renewal and answered by closing | wire, engine |
 | `0x0044` | `register_renew` | none | not established | not implemented | engine |
@@ -171,10 +171,10 @@ Direction: **C>P** client to panel, **P>C** panel to client. Status, as of
 | `0x0052` | `capture_res` | none | not established | not implemented | engine |
 | `0x0060` | `svc_action_simple` | none | not established | not implemented | engine |
 | `0x0061` | `svc_status_simple` | none | not established | not implemented | engine |
-| `0x0070` | `voicestatus` | `OP_VOICE_STATUS` | both in the engine | sent; a received one is only logged | wire, engine |
+| `0x0070` | `voicestatus` | `OP_VOICE_STATUS` | both in the engine | sent; a received one is noted per call, and from 0.3.8 followed (our sound goes quiet) with the switch `follow_panel_voice` | wire, engine |
 | `0x0080` to `0x0085` | the lift messages: `liftland`, `liftcall` and `liftstatus`, each as request and response; which code is which was not read | none | not established | not implemented | engine |
-| `0x0086` | `fire_alert` | none | P>C expected | not implemented | engine |
-| `0x0087` | `set_virtinp` | none | not established | not implemented | engine |
+| `0x0086` | `fire_alert` | none | P>C expected | from 0.3.8: outside a call it fires the event `fire_alert`; not decoded | engine |
+| `0x0087` | `set_virtinp` | none | not established | from 0.3.8: outside a call it fires the event `virtual_input`; not decoded | engine |
 
 The engine also has the senders `svc_action_additional_addr` and further
 `svc_status_*` variants; their opcodes were not read. It has thirty-nine

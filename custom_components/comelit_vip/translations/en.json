@@ -245,7 +245,8 @@
               "floor_call": "Floor call",
               "answered": "Answered",
               "answered_elsewhere": "Answered elsewhere",
-              "missed_call": "Missed call"
+              "missed_call": "Missed call",
+              "switchboard_call": "Switchboard call"
             }
           }
         },
@@ -267,6 +268,22 @@
           "event_type": {
             "state": {
               "panel_woke": "Panel woke"
+            }
+          }
+        }
+      },
+      "panel_message": {
+        "name": "Panel message",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "door_status": "Door status",
+              "fire_alert": "Fire alert",
+              "virtual_input": "Virtual input",
+              "open_door_request": "Door release by another unit",
+              "output_set": "Output set",
+              "capture": "Stored message",
+              "other_message": "Other message"
             }
           }
         }
@@ -382,6 +399,9 @@
           "info": "Info",
           "debug": "Debug"
         }
+      },
+      "entrance": {
+        "name": "Entrance"
       }
     },
     "number": {
@@ -400,8 +420,8 @@
     "monitor_mode": {
       "options": {
         "auto": "Automatic",
-        "building": "Building mode",
-        "kit": "Kit mode"
+        "building": "Building mode (S3-1 OFF)",
+        "kit": "Kit mode (S3-1 ON)"
       }
     }
   },
@@ -678,6 +698,20 @@
     "stop_timing_experiment": {
       "name": "Stop the timing experiment",
       "description": "Ends the run before its next call and hangs up the call that is up.",
+      "fields": {
+        "entry_id": {
+          "name": "Intercom",
+          "description": "Needed only with more than one."
+        },
+        "device_id": {
+          "name": "Device",
+          "description": "Needed only with more than one."
+        }
+      }
+    },
+    "report_capability": {
+      "name": "Report what the panel can do",
+      "description": "Writes what this panel showed of itself (model, firmware, capability bytes, media offer, video granted, mode) as JSON and as a short text under comelit_vip/reports, for the hardware matrix. Sends nothing to the panel. No token and no address of the installation is in it.",
       "fields": {
         "entry_id": {
           "name": "Intercom",
