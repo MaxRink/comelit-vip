@@ -322,8 +322,9 @@ events of the engine and never opcodes. Do not look for them in a capture.
 
 ## Discovery
 
-A UDP broadcast to port 24199 with `INFO` and eight zero bytes
-(`viper/discovery.py`, wire). The reply starts with `info`, is at least 160
+A UDP datagram to port 24199 with `INFO` and eight zero bytes
+(`viper/discovery.py`, wire). This integration sends it to the address of
+the monitor, not as a broadcast. The reply starts with `info`, is at least 160
 bytes long and holds, as zero padded ASCII unless noted:
 
 | Offset | Size | Field |

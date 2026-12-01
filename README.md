@@ -1,8 +1,10 @@
 # Comelit ViP Intercom for Home Assistant
 
-Local control of a Comelit ViP or SimpleBus video door entry system. It speaks
-the native ViP protocol on your own network, TCP port 64100. No cloud, no
-Comelit account, no polling.
+Local control of a Comelit ViP video door entry monitor, and through it of
+the door entry system it is wired to. It speaks the native ViP protocol to
+the monitor on your own network, TCP port 64100. No cloud, no Comelit
+account, no polling. A device on a two-wire Simplebus2 bus has no network
+side and is never spoken to directly; see [Hardware](#hardware).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/MaxRink/comelit-vip/ci.yml?label=CI)](https://github.com/MaxRink/comelit-vip/actions/workflows/ci.yml)
@@ -15,13 +17,19 @@ domain is still `comelit_vip`, so an existing entry keeps working. See the
 [changelog](CHANGELOG.md), the [feature matrix](docs/feature-matrix.md), the
 guide to [two-way talk](docs/two-way-talk.md), the
 [architecture](docs/architecture.md) with state and sequence diagrams of every
-flow, the upgrade notes for [0.3.0](docs/upgrade-0.3.0.md) and
-[0.3.1](docs/upgrade-0.3.1.md), [0.3.2](docs/upgrade-0.3.2.md) and
-[0.3.3](docs/upgrade-0.3.3.md), [0.3.5](docs/upgrade-0.3.5.md) and
-[0.3.6](docs/upgrade-0.3.6.md), the
+flow, the [protocol reference](docs/protocol.md), the
+[hardware and firmware matrix](docs/hardware-matrix.md), the
 [video settings](docs/video-settings.md) as measured on a 6741W, and the
-[live test plan](docs/live-test-plan.md). The additions were tested against a
-fake panel, not yet against a real one.
+[live test plan](docs/live-test-plan.md).
+
+Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
+[0.3.0](docs/upgrade-0.3.0.md), [0.3.1](docs/upgrade-0.3.1.md),
+[0.3.2](docs/upgrade-0.3.2.md), [0.3.3](docs/upgrade-0.3.3.md),
+[0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md). There is no
+note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11.
+
+The additions are tested against a fake panel. On real hardware one
+combination was tried: a 6741W in Kit mode. See [Hardware](#hardware).
 
 ## Entities
 
@@ -105,9 +113,11 @@ session saw since Home Assistant started.
 ## Not included
 
 **Releases of the entrance door by other flats.** Nothing known says the
-monitor passes them on. On Simplebus2 a release is a command from a flat's
-unit to the entrance panel on the bus; the monitor's network side carries the
-calls addressed to its own flat. No published protocol note and no trace so
+monitor passes them on. On a Simplebus2 system a release is a command from a
+flat's unit to the entrance panel, and it travels on the two wires. Those
+units are not peers of this integration: they have no network side. The only
+peer is the monitor, and its network side carries the calls addressed to its
+own flat. No published protocol note and no trace so
 far shows a frame for another flat, and the frame some notes call "door
 opened" is the end of the flat's own call. It is not ruled out either. The
 diagnostics count traffic nobody asked for (`history.unsolicited`), and the
@@ -124,12 +134,107 @@ which neighbour opens when is their data, not yours.
 
 ## Hardware
 
-Written against a **Comelit 6741W** Mini hands free Wi-Fi monitor, model `MSVF`
-on firmware 2.1.3, on a SimpleBus system with one entrance panel. The 6701W,
-6742W, 6842W and the 1456 gateways speak the same protocol; the door and
-configuration parts are shared with other projects running on them. Ring
-events and video are only confirmed on the Mini and 6701W. A 1456B building
-gateway is reported to open doors but not to stream.
+One combination is tested by this fork: a **Comelit 6741W** Mini hands-free
+Wi-Fi monitor, model id `MSVF`, firmware 2.1.3, in Kit mode (S3-1 ON), on a
+Simplebus2 system with one entrance panel. Everything else is untested here.
+The vendor's app uses one engine for all the models below, so the same
+protocol is expected, but firmware decides behaviour as much as the model
+does.
+
+| Model id | Product | Connectivity | Firmware tested | Status |
+|---|---|---|---|---|
+| `MSVF` | 6741W Mini hands-free Wi-Fi | Wi-Fi only, 2.4 GHz | 2.1.3 | tested, Kit mode |
+| `MSVU` | 6741W, second id | as `MSVF` | none | untested |
+| `MnWi` | 6742W Mini ViP Wi-Fi | Wi-Fi, RJ45, PoE | none | untested |
+| `MxWi` | 6842W Maxi ViP 7 inch Wi-Fi | Wi-Fi, RJ45, PoE | none | untested |
+| `Vist` | Visto Wi-Fi ViP | Wi-Fi | none | untested |
+| `VstE`, `VSSE` | Visto Ethernet ViP | Ethernet | none | untested |
+| not read | LS8741, PL6741, PL6741BM, CR7741, TP6842 | not checked | none | untested |
+| `Extd`, `ExBM` | 1456 gateway | not checked | none | untested |
+| `ExtS`, `ExBS` | 1456S gateway | not checked | none | untested |
+| none | 1456B | not established | none | hearsay: the app cannot identify it |
+| none | 1469 Simplebus interface for ViP | not checked | none | untested, not supported directly |
+| `HSrv` | Comelit Hub | not checked | none | out of scope |
+| none | 6701W | two-wire only, no IP interface | does not apply | out of scope |
+
+The [hardware and firmware matrix](docs/hardware-matrix.md) has the full
+table with its sources, the two community reports that depend on the
+firmware (a 6742W on 2.4.1 and a 1456S on 1.6.2), and how to report a
+device.
+
+Three corrections to what this section said before:
+
+- **6701W.** The claim that rings and video were "confirmed on the Mini and
+  6701W" is withdrawn. The 6701W datasheet describes a two-wire monitor
+  without any IP interface. Either the unit tested back then was a 6741W or
+  6742W under the wrong name, or a 6701W sat behind a gateway and the
+  gateway was the peer. Which, is not known.
+- **1456, 1456S, 1456B.** These are three devices. The app knows the first
+  two and has no name for a 1456B. A gateway answers registration and door
+  commands; it is not a monitor, and a 1456S on firmware 1.6.2 was reported
+  not to deliver rings to a local client.
+- **6742W and 6842W.** Named by the app, never run with this integration.
+
+### Two-wire systems
+
+A two-wire Simplebus2 endpoint, a phone, a monitor such as the 6701W, or an
+entrance panel, has no IP stack. It cannot be a peer on port 64100, and
+nothing in this integration can address it. It is reached only through a
+device with a network side in front of it:
+
+- a monitor such as the 6741W, which carries the calls of its own flat (the
+  tested case);
+- a riser port of a 1456 gateway (untested);
+- the 1469, the one bridge Comelit publishes between ViP and Simplebus. The
+  1469 is not in the app's model list, so it never appears as a model id.
+  It is untested and not supported directly.
+
+If your home has two-wire units only and none of these, this integration has
+nothing to connect to. Two community projects work on the bus itself:
+[Elektroarzt/simplebus2-mqtt-bridge](https://github.com/Elektroarzt/simplebus2-mqtt-bridge),
+an ESP32 bridge from Simplebus2 to MQTT with bell, door opening and Home
+Assistant discovery, and
+[andrea-zanetti/comeunlit](https://github.com/andrea-zanetti/comeunlit), a
+Simplebus protocol reference from bus captures. Neither is part of this
+project.
+
+### Firmware
+
+There is no local firmware update for a 6741W and no public image. Updates
+come through the Comelit Cloud only. This integration has no updater and
+stores no Comelit cloud credentials. See
+[Firmware reality](docs/hardware-matrix.md#firmware-reality).
+
+## Network requirements
+
+- **The 6741W is Wi-Fi only.** Its datasheet lists IEEE 802.11 b/g/n at
+  2.4 GHz on 13 channels and no Ethernet. Every statement here about reaching
+  a 6741W on the network is a statement about that Wi-Fi link. The 6742W and
+  the 6842W list RJ45 and PoE as well.
+- **Give it a stable 2.4 GHz network.** A dedicated 2.4 GHz SSID or a fixed
+  channel is recommended. Band steering, a crowded channel and roaming
+  between access points all show here as disconnects and late rings.
+- **Ports the integration uses.** TCP 64100 to the monitor for everything:
+  commands, calls, video and sound. UDP 24199 to the monitor's address, for
+  the discovery request that returns model, firmware and MAC; without an
+  answer the integration still works and shows no model. TCP 8080 at setup,
+  to read the tokens from the panel's web interface, unless you paste a
+  token. Nothing is opened from the monitor to Home Assistant.
+- **Other ports the panel answers.** An independent teardown of a 6741W
+  found 53, 8080 and 8443 open next to 64100. The integration uses none of
+  them besides 8080 at setup.
+- **Across VLANs.** Nothing is broadcast: every packet goes to the address
+  you entered. Allow TCP 64100 and UDP 24199 to the monitor, and TCP 8080
+  for setup.
+- **Building mode.** A monitor in Building mode switches its radio off
+  between calls. It then disappears from the network entirely: no ping, no
+  port. That is not a fault of the Wi-Fi. See
+  [Kit mode and Building mode](#kit-mode-and-building-mode).
+- **Signal quality.** The integration cannot read the panel's signal
+  strength (RSSI), its channel or the access point it is joined to (BSSID).
+  No message the integration uses carries them; only your access point
+  knows them. Look there when the link drops, and compare with
+  `history.link_events` in the diagnostics.
 
 ## Give Home Assistant its own user
 
@@ -294,22 +399,62 @@ other stations too.
 When the panel closes the connection, the log names the last command sent
 before it and whether a call was up. The same is in the diagnostics.
 
-## Building mode, Kit mode and a sleeping monitor
+## Kit mode and Building mode
 
-A 6741W is installed in Building mode or in Kit mode, by DIP switch S3-1 on its
-back. The mode decides whether Home Assistant can reach it at all.
+A 6741W runs in one of two modes. The mode is set with **DIP switch 1 of
+block S3** on the back of the monitor (manual MT_6741): **ON is Kit mode,
+OFF is Building mode**. It decides whether Home Assistant can reach the
+monitor at all.
 
-- **Building mode** (0.1 W in standby). The monitor switches its Wi-Fi off
-  between calls. A call on the bus or a touch on its screen wakes it. Nothing
-  sent over the network wakes it. Door release and video work only during a
-  call or right after it. Self activation and actuators are not available.
-- **Kit mode** (1.9 W in standby). The monitor stays on the network. Kit mode
-  needs a suitable power supply and has unit count limits; ask your installer.
+| | Building mode (S3-1 OFF) | Kit mode (S3-1 ON) |
+|---|---|---|
+| Standby power | 0.1 W | 1.9 W |
+| Wi-Fi between calls | off | on |
+| Answering calls, door release during a call | yes | yes |
+| Self activation (video without a ring) | no | yes |
+| Actuator control | no | yes |
+| WiFree "Link" key programming | no | yes |
 
-The integration reads the monitor's `pm-always-on` flag and shows it as the
-binary sensor **Power management always on**. Off is taken as Building mode, on
-as Kit mode. This is inferred, not documented. The option **Monitor mode**
-overrides it.
+- **Building mode.** The monitor switches its Wi-Fi off between calls. A call
+  on the bus or a touch on its screen wakes it. Nothing sent over the network
+  wakes it. Door release and video work only during a call or right after
+  it. A monitor in Building mode cannot call the entrance by itself. That is
+  how the monitor is made, not a limit of this integration, and it is why
+  the integration refuses a live view, a snapshot and a grabbed video in
+  Building mode with an error instead of trying.
+- **Kit mode.** The monitor stays on the network. Kit mode does everything
+  Building mode does and adds self activation and actuator control.
+
+**Kit mode has limits.** It needs one of these controllers, and the system
+has to stay within the unit counts of the manual:
+
+| Controller | Internal units at most | Of them 6741W at most |
+|---|---|---|
+| 1210 or 1210A | 20 | 10 |
+| 1209 | 16 | 4 |
+| 4888C | revision 053 or later; counts as in the manual | |
+
+Beyond these limits the manual says the 6741W must be set to Building mode.
+So a monitor in a larger building is in Building mode for a reason, and its
+owner cannot simply switch it. Ask the installer before you move the switch.
+The manual also reserves the code `*240` for the concierge switchboard.
+
+**A kit is not Kit mode.** Comelit sells bundles called "KIT RANGE", for
+example an entrance panel, a 1209 controller and a 6741W in one box, and a
+product family called "SimpleKit". Those are catalogue names. A monitor
+bought in a bundle is the same monitor, speaks the same protocol, and is in
+whatever mode its switch S3-1 says. In this documentation "Kit mode" always
+means the switch position, written "Kit mode (S3-1 ON)" where it could be
+mistaken.
+
+**How the integration knows the mode.** It cannot see the switch. It reads
+the flag `sbc.pm-always-on` from the monitor's configuration and shows it as
+the binary sensor **Power management always on**. Off is taken as Building
+mode, on as Kit mode. This is an inference from the flag's name, from the
+vendor's app, which shows the same flag as a kit or building label, and from
+one monitor. That the flag follows the switch one to one is not proven. The
+option **Monitor mode (DIP switch S3-1)** overrides it; set it if the sensor
+and your switch disagree.
 
 What the integration does about it:
 
@@ -376,7 +521,7 @@ flat, under the key in the last column.
 
 | Group | Option | Default | Meaning | Key |
 |---|---|---|---|---|
-| Live view | Live view without a ring (calls the entrance on the shared bus) | off | Allows calls of Home Assistant's own to the entrance. Kit mode only. | `live_view` |
+| Live view | Live view without a ring (calls the entrance on the shared bus) | off | Allows calls of Home Assistant's own to the entrance. Kit mode (S3-1 ON) only. | `live_view` |
 | Live view | Longest call to the entrance in seconds | 30 | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. | `live_view_seconds` |
 | Live view | Sound in the live view | on | The call of the **Live view** switch opens the sound: you hear the entrance and can talk. Off: picture only. A snapshot and a grabbed video are always silent. | `live_view_sound` |
 | Picture | Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). | `video_size` |
@@ -434,7 +579,7 @@ There are two kinds of call:
 
 - **A ring.** Somebody rang. The bus is in use anyway.
 - **A call of Home Assistant's own** to the entrance, when nobody rang. Comelit
-  calls it self activation. It works in Kit mode only.
+  calls it self activation. It works in Kit mode (S3-1 ON) only.
 
 ### Picture and sound of a ring
 
@@ -673,7 +818,7 @@ and diagnostics hold lengths and times only. The sensors' `turns` and
 the latest utterance, is recorded like any state: exclude the two sensors in
 the recorder if you do not want that.
 
-### Kit mode, bus-friendly
+### Calls of our own in Kit mode (S3-1 ON), bus-friendly
 
 Calls of Home Assistant's own are **off by default**. The option **Live view
 without a ring** switches them on. Even then:

@@ -6,8 +6,15 @@ What a Comelit 6741W (model id `MSVF`, firmware 2.1.3, Simplebus2) can do over
 the ViP protocol on TCP 64100, and what this integration does with it.
 
 Comelit publishes no protocol. Every row comes from public reverse engineering.
-The sources are listed in [NOTICE](../NOTICE). Nothing here was tested against a
-real panel by the authors of this fork. See [live-test-plan.md](live-test-plan.md).
+The sources are listed in [NOTICE](../NOTICE). **added** means tested against
+the fake panel. On real hardware only one combination was tried by the
+authors of this fork, a 6741W in Kit mode (S3-1 ON); what was seen there is
+in the [hardware matrix](hardware-matrix.md), and what is still open is in
+[live-test-plan.md](live-test-plan.md).
+
+A Simplebus2 monitor or phone on the two wires has no IP stack. It cannot be
+a peer on port 64100. A two-wire entrance is reached only through a call of
+a monitor that has a network side, or through a riser gateway.
 
 Status values:
 
@@ -30,12 +37,16 @@ A 6741W is installed in one of two modes, set by DIP switch S3-1 on its back
 | Answer calls from the app | yes | yes |
 | Self activation (video without a ring) | no, by design | yes |
 | Actuators | no, by design | yes |
-| Needs | nothing extra | a power supply 1210, 1210A, 1209 or 4888C (rev 053 or later), and the unit count within its limits |
+| WiFree "Link" key programming | no | yes |
+| Needs | nothing extra | a controller 1210 or 1210A (at most 20 internal units, at most 10 of them 6741W), 1209 (16 and 4) or 4888C (rev 053 or later). Beyond those limits the monitor must be in Building mode. |
 
 The integration reads the flag `pm-always-on` from the monitor's configuration
 (`"sbc": {"pm-always-on": false}` on a monitor in Building mode). Off is taken
 as Building mode, on as Kit mode. This reading is inferred from the name and
-from one monitor. It is not documented. The option **Monitor mode** overrides it.
+from one monitor. It is not documented, and a one to one mapping to the
+switch is not proven. The option **Monitor mode** overrides it. A kit bundle
+("KIT RANGE", "SimpleKit") is a catalogue name and says nothing about the
+mode.
 
 The column **Mode** below says where a feature works:
 

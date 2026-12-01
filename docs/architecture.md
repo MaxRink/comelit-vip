@@ -40,6 +40,45 @@ Loggers, all under `custom_components.comelit_vip`: `link`, `call`, `door`,
 `media`, `rtsp`, `bus_guard`, `satellite`, `speaker_id`, `viper.wire`. Each
 diagram names the logger that reports its transitions.
 
+## What is on the other end
+
+The peer of the one TCP connection is always a device with an IP stack: a
+monitor with a network side, such as the 6741W, or a gateway. A two-wire
+Simplebus2 endpoint, a phone, a monitor such as the 6701W, or an entrance
+panel, has no IP stack and cannot be a peer on port 64100. It is reached
+only behind a monitor, behind a riser port of a 1456 gateway, or behind the
+1469 ViP-to-Simplebus bridge. The 1469 is not in the model list of the
+vendor's app, never appears as a model id, is untested and is not supported
+directly. In the diagrams below, "panel" and "monitor" name the IP peer; the
+entrance panel on the two wires is what that peer calls on our behalf. For
+homes with two-wire units only, the README names two community projects that
+work on the bus itself. The models are in the
+[hardware matrix](hardware-matrix.md).
+
+### Kit mode and Building mode
+
+The mode of a 6741W is a switch on the monitor, DIP switch 1 of block S3: ON
+is Kit mode, OFF is Building mode (manual MT_6741). Kit mode (S3-1 ON) does
+what Building mode does and adds self activation and actuator control; it
+draws 1.9 W in standby where Building mode draws 0.1 W, because the radio
+stays on. Kit mode is only allowed with a 1210 or 1210A controller (at most
+20 internal units, at most 10 of them 6741W), a 1209 (16 and 4) or a 4888C
+of revision 053 or later; beyond those limits the manual says the monitor
+must be in Building mode. Programming the WiFree "Link" key needs Kit mode,
+and the code `*240` is reserved for the concierge switchboard. A kit bundle
+("KIT RANGE", "SimpleKit") is a catalogue name and not a mode.
+
+The mode is local to the monitor. The protocol has no message for it, and
+the vendor's engine has no concept of it: registration, door release, events
+and media are the same frames in both modes. What differs is what the
+monitor accepts and whether it is on the network. The integration cannot
+read the switch. `hub.mode` returns the option **Monitor mode** if it is
+set, else it infers the mode from `sbc.pm-always-on` in the configuration:
+true is Kit, false is Building, absent is unknown. That is an inference; a
+one to one mapping of the flag to the switch is not proven.
+`hub._check_self_activation` refuses a call of our own in Building mode,
+because a monitor in that mode cannot self activate by design.
+
 ## 1. Link lifecycle
 
 Logger `link`. One task, the supervisor, builds every connection.
@@ -76,6 +115,8 @@ stateDiagram-v2
   Building. Kit: keepalive after 30 s of silence, backoff when down.
   Building or unknown: keepalive after 240 s, and a plain TCP connect every
   3 s when down, because the monitor is on the network only around a call.
+  See [Kit mode and Building mode](#kit-mode-and-building-mode) below for
+  what the mode is.
 - **Storm.** Three closes by the panel within 120 s set the storm flag. It
   stops the probing and is logged with its likely cause. A connection that
   lasts 120 s clears it.
