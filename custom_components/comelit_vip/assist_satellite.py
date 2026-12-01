@@ -34,7 +34,7 @@ from . import ComelitVipEntry
 from .const import SPEAKER_SAMPLE_SECONDS
 from .entity import ComelitVipEntity
 from .hub import ComelitVipHub
-from .speech import WavToAlaw
+from .speech import Upsampler, WavToAlaw
 from .viper.session import ViperError
 
 _LOGGER = logging.getLogger(f"{__package__}.satellite")
@@ -88,6 +88,7 @@ class ComelitVipSatellite(ComelitVipEntity, AssistSatelliteEntity):
         self._turn: dict[str, Any] = {}
         self.turns: list[dict] = []  # of the conversation under way or just over
         self._sample: bytearray | None = None
+        self._upsample = Upsampler(alaw_to_pcm16k)
 
     async def async_added_to_hass(self) -> None:
         """Tell the hub who speaks for it."""
@@ -119,7 +120,9 @@ class ComelitVipSatellite(ComelitVipEntity, AssistSatelliteEntity):
     @property
     def tts_options(self) -> dict[str, Any]:
         """Ask text-to-speech for plain WAV; ffmpeg makes A-law of whatever comes."""
-        return {tts.ATTR_PREFERRED_FORMAT: "wav", tts.ATTR_PREFERRED_SAMPLE_RATE: 16000, tts.ATTR_PREFERRED_SAMPLE_CHANNELS: 1}
+        # At 8 kHz, if the options ask for it: then the engine's own converter brings the rate down, with a filter.
+        rate = 8000 if self.hub.experiment.get("tts_8k") else 16000
+        return {tts.ATTR_PREFERRED_FORMAT: "wav", tts.ATTR_PREFERRED_SAMPLE_RATE: rate, tts.ATTR_PREFERRED_SAMPLE_CHANNELS: 1}
 
     def async_get_configuration(self) -> AssistSatelliteConfiguration:
         """Return the wake word configuration: there is none, a ring starts everything."""
@@ -252,7 +255,7 @@ class ComelitVipSatellite(ComelitVipEntity, AssistSatelliteEntity):
         self.turns.append({"at": self.hub.now().isoformat(), "who": who, "text": text})
 
     def _on_audio(self, alaw: bytes) -> None:
-        pcm = alaw_to_pcm16k(alaw)
+        pcm = self._upsample(alaw, filtered=self.hub.experiment.get("stt_resample") == "filtered")
         self._audio.put_nowait(pcm)
         if self._sample is not None and len(self._sample) < SPEAKER_SAMPLE_SECONDS * 32000:
             self._sample += pcm

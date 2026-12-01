@@ -561,7 +561,7 @@ class ComelitVipOptionsFlow(OptionsFlow):
                 SelectSelectorConfig(options=VIDEO_SIZES, mode=SelectSelectorMode.DROPDOWN)
             ),
             vol.Optional(CONF_VIDEO_FPS, default=options.get(CONF_VIDEO_FPS, DEFAULT_VIDEO_FPS)): NumberSelector(
-                NumberSelectorConfig(min=5, max=30, step=1, mode=NumberSelectorMode.BOX)
+                NumberSelectorConfig(min=1, max=30, step=1, mode=NumberSelectorMode.BOX)
             ),
             vol.Optional(CONF_VIDEO_BITRATE, default=options.get(CONF_VIDEO_BITRATE, "auto")): SelectSelector(
                 SelectSelectorConfig(options=VIDEO_BITRATES, mode=SelectSelectorMode.DROPDOWN)

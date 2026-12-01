@@ -44,12 +44,17 @@ from .ctp import (
     FLAG_DATA,
     FLAG_DATA_FIN,
     FLAG_SYN,
+    MEDIUM_AUDIO,
     OP_CAPABILITIES,
     OP_MEDIA_REQUEST,
     OP_RELEASE,
     OP_SETUP_ACK,
+    OP_VOICE_STATUS,
+    CtpPacket,
+    build_media_offer,
     build_voice_status,
     encode_logaddr,
+    parse_media_offer,
     parse_media_request,
 )
 from .h264 import VideoGate, starts_key_frame
@@ -69,7 +74,10 @@ _VIDEO_OFFER = bytes.fromhex("00 11 14 32 00 00 00 00".replace(" ", ""))
 AUDIO_PAYLOAD_TYPE = 8
 TALK_FRAME = 160
 TALK_INTERVAL = 0.02
-TALK_BUFFER = TALK_FRAME * 40  # 800 ms; older sound is dropped rather than played late
+TALK_BUFFER_MS = 800
+TALK_BUFFER = (
+    TALK_BUFFER_MS * 8
+)  # bytes; older sound is dropped rather than played late; the switch ``talk_buffer_ms`` sets another
 TALK_SILENCE = b"\xd5" * TALK_FRAME
 SPEECH_MAX = 8000 * 60  # a minute of speech waiting to be said
 # After our audio request, how long the panel's own is waited for.
@@ -118,7 +126,19 @@ EXPERIMENT_DEFAULTS: dict = {
     "fill": "silence",  # what goes out while nobody talks: silence, or two seconds of very low noise first
     "capabilities": "",  # eight bytes in hex to send instead of the app's 0003490027000000
     "mute": False,  # drop anything given to talk() and say(): only the fill goes out
+    # 0.3.7. The panel's media offer (0x0012) is always logged and timed. answer_offer: answer an audio
+    # offer with an offer of our own naming our audio channel. send_offer: send that offer unasked,
+    # right after our voice status. Both put a message type on the wire that 0.3.6 never sent.
+    "answer_offer": False,
+    "send_offer": False,
+    "max_payload": 0xFFFF,  # the largest RTP payload named in a video request; the vendor engine's own is 1300
+    # How much sound from a microphone may wait; what is older is dropped. Also on an answered ring.
+    "talk_buffer_ms": TALK_BUFFER_MS,
+    # After the microphone's sound ran out: wait for this much before sending it again. Also on an answered ring.
+    "talk_prebuffer_ms": 0,
 }
+# The switches that only shape our own sound and put nothing new on the wire: they hold on a ring too.
+TALK_SWITCHES = ("talk_buffer_ms", "talk_prebuffer_ms")
 ORDERS = ("together", "voice_first", "video_first", "voice_only")
 BACKCHANNELS = ("on_request", "after_first_audio", "off")
 FILLS = ("silence", "noise")
@@ -196,6 +216,20 @@ class VideoCall:
         self.talk_received = 0
         self.talk_sent = 0
         self._talk_buffer = bytearray()
+        self._talk_limit = self.x["talk_buffer_ms"] * 8  # bytes: 8 a ms
+        self._talk_primed = True
+        # For the price of the buffer: what was dropped as too old, how often the microphone's sound ran out
+        # in the middle, and how much waited when a frame of it went out.
+        self.talk_dropped = 0
+        self.talk_underruns = 0
+        self._talk_depth = [0, 0, 0]  # frames from the microphone sent, the sum of what waited, the most
+        # What the panel said about the media besides its own request: offers, and its voice status.
+        self.media_offers: list[dict] = []
+        self.panel_voice_at: float | None = None
+        self.capabilities_sent = b""
+        self.capabilities_received = b""
+        self._offered = False
+        self._offer_tasks: set[asyncio.Task] = set()
         self._speech = bytearray()
         self.speech_started_at: float | None = None  # when the first frame of the utterance went out
         self._talker: asyncio.Task | None = None
@@ -273,6 +307,7 @@ class VideoCall:
 
         self.session.set_incoming_channel_handler(self._on_incoming_channel)
         if self.inbound is not None:
+            self.inbound.on_packet = self._on_call_packet
             try:
                 await self._open_inbound(self.inbound)
             except BaseException:
@@ -281,6 +316,7 @@ class VideoCall:
             return
         conn = self.session.new_call_connection(self.target)
         self.conn = conn
+        conn.on_packet = self._on_call_packet
         try:
             call_id = secrets.token_bytes(4)
             conn.call_id = call_id  # the panel echoes the INVITE back
@@ -301,7 +337,13 @@ class VideoCall:
             x = self.x
             if not x["udpm_late"]:
                 self.udp_handle = await self.session.open_channel("UDPM")
-            await conn.send(bytes.fromhex(x["capabilities"]) if x["capabilities"] else _CAPABILITIES, FLAG_DATA)
+            self.capabilities_sent = bytes.fromhex(x["capabilities"]) if x["capabilities"] else _CAPABILITIES
+            self.log.debug(
+                "our capabilities (0x0003): %s, bit 1 of the first byte %s",
+                self.capabilities_sent.hex(),
+                "set" if self.capabilities_sent[2] & 2 else "clear",
+            )
+            await conn.send(self.capabilities_sent, FLAG_DATA)
             await conn.wait(opcode=OP_CAPABILITIES, timeout=timeout)
             await conn.wait(opcode=OP_SETUP_ACK, timeout=timeout)
             if x["send_answer"]:
@@ -436,6 +478,8 @@ class VideoCall:
         self.voice = True
         self._voice_conn = conn
         await conn.send(offer, FLAG_DATA)
+        if self.x["send_offer"]:
+            await self._send_offer(conn)
         if video:
             await self._request_video()
         if not self._closed:
@@ -443,6 +487,34 @@ class VideoCall:
                 self._talker = asyncio.create_task(self._talk(), name="comelit_vip.call_talk")
             if self.inbound is None and self.x["nudges"]:
                 self._nudger = asyncio.create_task(self._nudge_audio(conn, offer, address), name="comelit_vip.call_nudge")
+
+    def _on_call_packet(self, packet: CtpPacket) -> None:
+        """Note what the panel says about the media on this call: an offer, its voice status, its capabilities."""
+        now = asyncio.get_running_loop().time()
+        if packet.opcode == OP_CAPABILITIES and not self.capabilities_received:
+            self.capabilities_received = packet.body
+        elif packet.opcode == OP_VOICE_STATUS and self.panel_voice_at is None:
+            self.panel_voice_at = now
+        offer = parse_media_offer(packet.body)
+        if offer is None:
+            return
+        medium, address, port = offer
+        self.log.debug("the panel offers media (0x0012): medium %#04x, address %s, port %d", medium, address, port)
+        if len(self.media_offers) < 20:
+            self.media_offers.append({"at": now, "medium": medium, "address": address, "port": port})
+        conn = self.inbound or self.conn
+        if self.x["answer_offer"] and medium == MEDIUM_AUDIO and conn is not None and not self._closed:
+            task = asyncio.create_task(self._send_offer(conn), name="comelit_vip.call_offer")
+            self._offer_tasks.add(task)
+            task.add_done_callback(self._offer_tasks.discard)
+
+    async def _send_offer(self, conn: CtpConnection) -> None:
+        """Experiment: a media offer of our own for the sound, naming our audio channel. Once a call."""
+        if self._offered or self.audio_handle is None:
+            return
+        self._offered = True
+        with contextlib.suppress(ViperError, OSError):
+            await conn.send(build_media_offer(MEDIUM_AUDIO, self.audio_handle), FLAG_DATA)
 
     async def _nudge_audio(self, conn: CtpConnection, offer: bytes, address: str) -> None:
         """Ask for the sound again if none has come.
@@ -481,8 +553,9 @@ class VideoCall:
         self.talk_received += len(alaw)
         self._talk_buffer += alaw
         # Sound from a browser comes in bursts; what is older than the buffer would be heard late.
-        if len(self._talk_buffer) > TALK_BUFFER:
-            del self._talk_buffer[: len(self._talk_buffer) - TALK_BUFFER]
+        if (over := len(self._talk_buffer) - self._talk_limit) > 0:
+            del self._talk_buffer[:over]
+            self.talk_dropped += over
 
     def say(self, alaw: bytes) -> None:
         """Queue G.711 A-law speech, a whole sentence at a time. It is said before anything from a microphone."""
@@ -491,6 +564,25 @@ class VideoCall:
         if not self._speech:
             self.speech_started_at = None  # a new utterance: timed from its first frame
         self._speech += alaw[: max(SPEECH_MAX - len(self._speech), 0)]
+
+    @property
+    def _talk_prime(self) -> int:
+        """Bytes of the microphone's sound that have to wait before it is sent again after it ran out."""
+        return max(self.x["talk_prebuffer_ms"] * 8, TALK_FRAME)
+
+    def talk_report(self) -> dict:
+        """Return what the buffer for the microphone's sound cost: its delay, and what it dropped."""
+        frames, total, most = self._talk_depth
+        return {
+            "buffer_ms": self.x["talk_buffer_ms"],
+            "prebuffer_ms": self.x["talk_prebuffer_ms"],
+            "frames_sent": frames,
+            # How much sound waited when a frame went out: the delay the buffer added, on average and at most.
+            "waiting_ms_mean": round(total / frames / 8) if frames else None,
+            "waiting_ms_max": most // 8,
+            "dropped_ms": self.talk_dropped // 8,
+            "underruns": self.talk_underruns,
+        }
 
     @property
     def speech_left(self) -> float:
@@ -519,7 +611,10 @@ class VideoCall:
                 del self._speech[:TALK_FRAME]
                 if self.speech_started_at is None:
                     self.speech_started_at = loop.time()
-            elif len(self._talk_buffer) >= TALK_FRAME:
+            elif (waiting := len(self._talk_buffer)) >= (TALK_FRAME if self._talk_primed else self._talk_prime):
+                self._talk_primed = True
+                depth = self._talk_depth
+                depth[0], depth[1], depth[2] = depth[0] + 1, depth[1] + waiting, max(depth[2], waiting)
                 payload = bytes(self._talk_buffer[:TALK_FRAME])
                 del self._talk_buffer[:TALK_FRAME]
             elif self.x["fill"] == "noise" and self.talk_sent < NOISE_FRAMES:
@@ -527,6 +622,10 @@ class VideoCall:
                 payload = TALK_NOISE[start : start + TALK_FRAME]
             else:
                 payload = TALK_SILENCE
+            if self._talk_primed and payload is TALK_SILENCE and self._talk_prime > TALK_FRAME:
+                # The microphone's sound ran out: gather a little before it goes on, so that it does not stutter.
+                self._talk_primed = False
+                self.talk_underruns += self._talk_depth[0] > 0
             handle = self.tx_handle if self.tx_handle is not None else self.audio_handle
             if handle is None:
                 return
@@ -606,12 +705,14 @@ class VideoCall:
             if self.first_video_at is None:
                 self.first_video_at = self._last_media
         if self._video_q.full():
-            # Nobody reads fast enough. What is thrown away leaves a hole, so
-            # the stream is closed until the next key frame.
-            with contextlib.suppress(asyncio.QueueEmpty):
+            # Nobody reads fast enough. All that waits is thrown away, not only the oldest packet: a hole
+            # at the front would reach the viewer as a picture that does not decode, and what waits is
+            # seconds old. The stream is closed until the next key frame.
+            while not self._video_q.empty():
                 self._video_q.get_nowait()
-            self.queue_drops += 1
+                self.queue_drops += 1
             self.gate.resync()
+            return
         with contextlib.suppress(asyncio.QueueFull):
             self._video_q.put_nowait(packet)
 
@@ -648,7 +749,9 @@ class VideoCall:
         if len(self.video_requests_at) < _MARKS:
             self.video_requests_at.append(now)
         await self.conn.send(
-            _VIDEO_OFFER + struct.pack("<H", self.video_handle) + _video_settings(self.resolution, self.bitrate, self.fps),
+            _VIDEO_OFFER
+            + struct.pack("<H", self.video_handle)
+            + _video_settings(self.resolution, self.bitrate, self.fps, self.x["max_payload"]),
             FLAG_DATA,
         )
 
@@ -718,6 +821,8 @@ class VideoCall:
             "panel_audio_request_ms": ms(self.panel_audio_at),
             "voice_status_ms": ms(self.voice_status_at),
             "first_backchannel_ms": ms(self.first_talk_at),
+            "media_offer_ms": ms(self.media_offers[0]["at"]) if self.media_offers else None,
+            "panel_voice_status_ms": ms(self.panel_voice_at),
         }
 
     def debug_report(self, since: float) -> dict:
@@ -754,6 +859,16 @@ class VideoCall:
         return {
             "experiment": {key: value for key, value in self.x.items() if EXPERIMENT_DEFAULTS.get(key, value) != value},
             "audio_start": audio,
+            # Our capabilities and the panel's, as sent: the vendor engine starts its sound only if bit 1 of a
+            # capability byte it got is set. Which byte that is, is not known; the first one is shown.
+            "capabilities": {
+                "sent": self.capabilities_sent.hex(),
+                "received": self.capabilities_received.hex(),
+                "sent_bit1": bool(self.capabilities_sent[2] & 2) if len(self.capabilities_sent) > 2 else None,
+                "received_bit1": bool(self.capabilities_received[2] & 2) if len(self.capabilities_received) > 2 else None,
+            },
+            "media_offers": [{**offer, "at": None, "ms": ms(offer["at"])} for offer in self.media_offers],
+            "talk": self.talk_report(),
             "video_rate": {"before_sound": rate(self._rate[False]), "with_sound": rate(self._rate[True])},
             "key_frames": {
                 "count": len(keys),
@@ -851,7 +966,19 @@ class VideoCall:
                 self.log.debug("video of the call to %s: %s", self.target, self.video_report())
             if self.on_close is not None:
                 self.on_close()
-        tasks = (self._watcher, self._media_watcher, self._refresher, self._keyer, self._talker, self._nudger, self._late)
+        for conn in (self.inbound, self.conn, self._release_conn):
+            if conn is not None:
+                conn.on_packet = None
+        tasks = (
+            self._watcher,
+            self._media_watcher,
+            self._refresher,
+            self._keyer,
+            self._talker,
+            self._nudger,
+            self._late,
+            *self._offer_tasks,
+        )
         for task in tasks:
             if task is not None:
                 await end_task(task)
@@ -888,7 +1015,7 @@ class VideoCall:
         await self.close()
 
 
-def _video_settings(resolution: tuple[int, int], bitrate: int, fps: int = VIDEO_FPS) -> bytes:
+def _video_settings(resolution: tuple[int, int], bitrate: int, fps: int = VIDEO_FPS, max_payload: int = MAX_PAYLOAD) -> bytes:
     """Pack the settings block of a video media offer.
 
     The largest payload, the rate, the largest accepted picture, the
@@ -897,4 +1024,6 @@ def _video_settings(resolution: tuple[int, int], bitrate: int, fps: int = VIDEO_
     """
     width, height = resolution
     limit_width, limit_height = MAX_RESOLUTION
-    return struct.pack("<HIHHHHH", MAX_PAYLOAD, bitrate & 0xFFFFFFFF, limit_width, limit_height, width, height, fps & 0xFFFF)
+    return struct.pack(
+        "<HIHHHHH", max_payload & 0xFFFF, bitrate & 0xFFFFFFFF, limit_width, limit_height, width, height, fps & 0xFFFF
+    )

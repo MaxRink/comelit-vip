@@ -2,6 +2,57 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.7 - 2026-12-01
+
+What the reading of the vendor app and its engine (2026-11-30) gave, as
+switches and measurements. Nothing about a call changes unless a switch is
+set; two fixes are the exception and are listed as such. Tested against the
+fake panel only. See `docs/upgrade-0.3.7.md` and section 10 of
+`docs/experiment-plan-audio-start.md`.
+
+### Added
+
+- The panel's media offer (0x0012) is read, logged and timed
+  (`media_offer_ms`, `debug.media_offers`), and so is a voice status of the
+  panel's own (`panel_voice_status_ms`). The capability bytes sent and
+  received are in `debug.capabilities` and our own in the debug log (#27, #28).
+- Experiment switches, all off by default: `answer_offer` and `send_offer`
+  (a media offer of our own for the sound), the preset `capab_bit1`
+  (capability bit 1), `max_payload` with the preset `payload_1300` (#27,
+  #28, #32).
+- `talk_buffer_ms` (800 as before; presets `talk_200`, `talk_200_prebuffer`)
+  and `talk_prebuffer_ms` for the sound of a microphone, also on an answered
+  ring, with what the buffer cost in `debug.talk` (#33, #57).
+- For the options line only: `stt_resample=filtered` and `tts_8k=on` (#33).
+- Every message type of the vendor engine has a name in the wire timeline
+  and the capture.
+- German and Italian have every text English has, and a test fails when a
+  key is missing (#38).
+- Documents: protocol reference, hardware matrix, the way from upstream,
+  Kit mode and Building mode, network and firmware facts (#37, #39, #44,
+  #46, #48 to #50, #52 to #55).
+
+### Changed
+
+- The frame rate may be asked for from 1 picture a second, in the options
+  and in a variant; the engine takes 1 to 30 (#32).
+
+### Fixed
+
+- A viewer that reads too slowly: all that waited is thrown away and the
+  stream starts again at the next key frame. Before, only the oldest packet
+  went, which left a picture that did not decode at the head of the queue (#32).
+- `docs/intercom-view.yaml` matches the dashboard in use: four quick-reply
+  buttons by entity, live picture only during a live view or a ring.
+
+### Not done, and why
+
+- `set-video-resolution` HD: it is a call of the app's cloud path (JSON-RPC
+  over WebRTC), with no known way on port 64100. Locally the same wish is
+  the video request's size, which is sent already.
+- A key-frame request and the "frame rate too high" message: their opcodes
+  are not established (0x000A is `alerting` in the engine's senders).
+
 ## 0.3.6 - 2026-11-30
 
 An experiment build. On a 6741W the sound of a live view starts 5.7 s after

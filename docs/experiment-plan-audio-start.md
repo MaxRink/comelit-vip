@@ -302,3 +302,139 @@ is not the panel's.
 Send the result files, or a debug bundle made after the runs: it holds the
 capture, and `python3 tools/capture_summary.py /config/comelit_vip/capture`
 prints every run, every call and every timeline in it.
+
+## 10. What the vendor app does (0.3.7)
+
+The Comelit app's native engine was read statically on 2026-11-30 (never
+run against a panel). Three things in it bear on the start of the sound.
+Each is a switch here. A call that no switch touches is still the call of
+0.3.5, frame for frame.
+
+What 0.3.7 measures on every call, with no switch, in `calls[]` and in the
+sensor **Letzte Live-Ansicht**:
+
+- `media_offer_ms`: when the panel's first media offer (0x0012) came, or
+  null. `debug.media_offers` lists each with medium, address and port.
+- `panel_voice_status_ms`: when the panel sent a voice status (0x0070) of
+  its own, or null.
+- `debug.capabilities`: the bytes we sent and the bytes the panel sent, and
+  bit 1 of the first byte of each.
+- `timeline.frames`: every frame with its opcode, as before. A frame with an
+  opcode not seen so far, shortly before `first_audio_ms`, is the thing to
+  look for: the engine starts its sound on an event it calls `MSGASS_ENDED`
+  (0xBAE). That code is internal to the engine and never on the wire, so it
+  cannot be waited for; what causes it might be.
+
+### 10a. Look first, send nothing new
+
+```yaml
+action: comelit_vip.run_timing_experiment
+data:
+  variants: [baseline]
+  calls_per_variant: 2
+  seconds: 12
+```
+
+Read with:
+
+```sh
+jq '.calls[] | {media_offer_ms, panel_voice_status_ms, first_audio_ms, caps: .debug.capabilities, offers: .debug.media_offers, ops: [.timeline.frames[] | select(.dir == "rx" and .op != null) | [.ms, .op, .what]]}' /config/comelit_vip/experiments/<file>.json
+```
+
+- `media_offer_ms` null in both calls: a 6741W sends no 0x0012 on a call of
+  our own. Skip 10c; `answer_offer` has nothing to answer.
+- `media_offer_ms` set: note the medium, address and port, and how long
+  before `first_audio_ms` it came.
+
+### 10b. The capability bit (issue #28)
+
+```yaml
+action: comelit_vip.run_timing_experiment
+data:
+  variants: [baseline, capab_bit1]
+  calls_per_variant: 3
+  seconds: 12
+```
+
+`capab_bit1` sends `00034b0027000000`: the app's bytes with bit 1 of the
+first byte set. The engine starts its sound only when bit 1 of a capability
+byte it received is set; which byte of the message that is, is not
+established, and the panel may not use this gate at all. For another byte
+write the eight bytes out, for example `capabilities=0003490227000000`.
+
+Risk: unknown capability bits. One call first if you want to be careful
+(`calls_per_variant: 1`). A refusal trips the bus guard for 30 s and ends
+the run; nothing else was seen to follow from other capability bytes on the
+fake panel, and nothing is known about the real one.
+
+- `capab_bit1` at least 500 ms faster at the median of `first_audio_ms`:
+  the gate is real. Run it again on another day (step 9).
+
+### 10c. The media offer (issue #27)
+
+```yaml
+action: comelit_vip.run_timing_experiment
+data:
+  variants: [baseline, send_offer, answer_offer]
+  calls_per_variant: 3
+  seconds: 12
+```
+
+| Variant | On the wire |
+|---|---|
+| `send_offer` | after voice status and audio request: `0012 18 02 00000000 <our audio handle> 0000`, once |
+| `answer_offer` | the same frame, once, and only as the answer to an audio offer of the panel |
+
+Risk: 0x0012 is a message type this integration never sent before. Its
+body is the audio request's body under the offer's opcode; what the panel
+expects in an offer from a client is not established. The panel may ignore
+it, or release the call. Run `send_offer` alone with one call first:
+
+```yaml
+action: comelit_vip.run_timing_experiment
+data:
+  variants: [send_offer]
+  calls_per_variant: 1
+  seconds: 12
+```
+
+### 10d. The payload limit of the video request (issue #32)
+
+```yaml
+action: comelit_vip.run_timing_experiment
+data:
+  variants: [baseline, payload_1300]
+  calls_per_variant: 3
+  seconds: 15
+```
+
+`payload_1300` names 1300 bytes as the largest RTP payload in the video
+request, the engine's own default, where we send 65535. Compare
+`video_kbps`, `video_fps`, `first_video_ms` and, in `calls[].video`, the
+losses. Low risk: the field is one the panel already reads.
+
+### 10e. The talk buffer (issue #33), by hand
+
+A run sends only silence, so this is not for a run. Set the option
+**Experiment switches for calls of our own** to one of:
+
+| Line | What it does |
+|---|---|
+| `talk_200` | at most 200 ms of the microphone's sound wait, not 800 |
+| `talk_200_prebuffer` | the same, and after the sound ran out 40 ms gather before it goes on |
+| `talk_buffer_ms=300,talk_prebuffer_ms=60` | any other pair: 100 to 2000 and 0 to 200 |
+
+These two switches also hold on an answered ring; no other switch does.
+Talk through the card for half a minute, hang up, and read the attribute
+`talk` of **Letzte Live-Ansicht** (after a live view), or
+`calls_of_our_own.recent[-1].debug.talk` in the diagnostics:
+`waiting_ms_mean` and `waiting_ms_max` are the delay the buffer added,
+`dropped_ms` what it threw away as too old, `underruns` how often the sound
+ran out in the middle. Lower `waiting_ms_mean` with `dropped_ms` near 0 and
+no stutter heard at the entrance is the better setting.
+
+Two more for the same option line, for speech and for speech-to-text, with
+nothing to measure in a run: `stt_resample=filtered` (the visitor's sound is
+interpolated to 16 kHz, not doubled) and `tts_8k=on` (speech is asked for
+at 8 kHz, so the speech engine brings the rate down, with its filter).
+Several go in one line: `talk_200,stt_resample=filtered,tts_8k=on`.

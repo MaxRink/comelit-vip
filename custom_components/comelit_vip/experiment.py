@@ -55,10 +55,28 @@ PRESETS: dict[str, dict] = {
     "panel_capabilities": {"capabilities": "000350033b000000"},
     "low_rate": {"fps": 8, "bitrate": 256},
     "key_frames": {"key_seconds": 2},
+    # 0.3.7, from the vendor engine. Bit 1 of the first capability byte, which the app's 0x49 does not have.
+    "capab_bit1": {"capabilities": "00034b0027000000"},
+    "answer_offer": {"answer_offer": True},
+    "send_offer": {"send_offer": True},
+    "payload_1300": {"max_payload": 1300},
+    "talk_200": {"talk_buffer_ms": 200},
+    "talk_200_prebuffer": {"talk_buffer_ms": 200, "talk_prebuffer_ms": 40},
 }
-_BOOLS = ("send_answer", "udpm_late", "nudges", "mute", "sound")
-_CHOICES = {"order": ORDERS, "backchannel": BACKCHANNELS, "fill": FILLS}
-_NUMBERS = {"video_delay_ms": (0, 5000), "fps": (5, 30), "bitrate": (0, 4000), "key_seconds": (0, 60)}
+_BOOLS = ("send_answer", "udpm_late", "nudges", "mute", "sound", "answer_offer", "send_offer", "tts_8k")
+_CHOICES = {"order": ORDERS, "backchannel": BACKCHANNELS, "fill": FILLS, "stt_resample": ("repeat", "filtered")}
+_NUMBERS = {
+    "video_delay_ms": (0, 5000),
+    "fps": (1, 30),  # the vendor engine takes 1 to 30
+    "bitrate": (0, 4000),
+    "key_seconds": (0, 60),
+    "max_payload": (500, 0xFFFF),
+    "talk_buffer_ms": (100, 2000),
+    "talk_prebuffer_ms": (0, 200),
+}
+# Switches of the options only, for the sound outside the call itself: how the visitor's sound is brought
+# to 16 kHz for speech-to-text (repeat: every sample twice, as 0.3.6), and speech asked for at 8 kHz.
+HUB_ONLY = ("stt_resample", "tts_8k")
 # What the options set for every call; a variant of a run may set them for its calls.
 RUN_ONLY = ("sound", "fps", "bitrate", "key_seconds", "label")
 
@@ -112,7 +130,10 @@ def parse_variant(spec: Any, *, option: bool = False) -> dict:
         elif key == "label":
             variant[key] = str(value)[:40]
         else:
-            raise ValueError(f"a variant has no switch {key!r}; there are {', '.join((*EXPERIMENT_DEFAULTS, *RUN_ONLY))}")
+            known = ", ".join((*EXPERIMENT_DEFAULTS, *RUN_ONLY, *HUB_ONLY))
+            raise ValueError(f"a variant has no switch {key!r}; there are {known}")
+    if not option and (extra := [key for key in variant if key in HUB_ONLY]):
+        raise ValueError(f"{', '.join(extra)} cannot be set for one call; the options set them")
     if option and (extra := [key for key in variant if key in RUN_ONLY]):
         raise ValueError(f"{', '.join(extra)} cannot be set here; the options and a timing experiment set them")
     if variant.get("order") == "voice_only" and variant.get("sound") is False:

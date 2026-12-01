@@ -15,6 +15,27 @@ BLOCK = 320  # 20 ms of 8 kHz, 16 bit
 HEADER_MAX = 4096
 
 
+class Upsampler:
+    """Brings the entrance's sound, A-law at 8 kHz, to 16 bit PCM at 16 kHz for speech-to-text.
+
+    Unfiltered, ``repeat`` writes every sample twice, as 0.3.6 does. Filtered,
+    the samples in between are interpolated, with the state kept from frame
+    to frame: no step at a frame's edge, and less of a mirror image above 4 kHz.
+    """
+
+    def __init__(self, repeat) -> None:
+        self._repeat = repeat
+        self._state = None
+
+    def __call__(self, alaw: bytes, *, filtered: bool) -> bytes:
+        """Return the PCM of one piece of sound."""
+        if not filtered or audioop is None:
+            self._state = None
+            return self._repeat(alaw)
+        pcm, self._state = audioop.ratecv(audioop.alaw2lin(alaw, 2), 2, 1, 8000, 16000, self._state)
+        return pcm
+
+
 class WavToAlaw:
     """Takes a PCM WAV in pieces and gives G.711 A-law, 8 kHz, mono, piece by piece.
 

@@ -93,6 +93,7 @@ from .const import (
 )
 from .experiment import VERSION, ExperimentRun, list_runs
 from .viper import DeviceInfo, PanelConfig, RingEvent, VideoCall, ViperSession, async_discover
+from .viper.call import TALK_SWITCHES
 from .viper.ctp import CAUSE_ANSWERED_ELSEWHERE, CAUSE_BUSY, TAG_ENTRANCE, TAG_FLOOR_CALL
 from .viper.models import Actuator, Door, find_pm_always_on
 from .viper.rtsp import DEFAULT_HOST, EXPOSED_HOST, RelayClosedError, RtspRelay
@@ -1571,6 +1572,9 @@ class ComelitVipHub:
             "audio_start": sound or None,
             "video_rate": debug.get("video_rate"),
             "key_frames": debug.get("key_frames"),
+            "talk": debug.get("talk"),
+            "capabilities": debug.get("capabilities"),
+            "media_offers": debug.get("media_offers"),
             "switches": debug.get("experiment"),
             "latency": {key: value for key, value in self.latency_report().items() if key != "last_ring"},
             "experiment_running": run.run_id if run is not None else None,
@@ -2625,7 +2629,9 @@ class ComelitVipHub:
         async with self._ring_lock:
             ring = self._ring_for(target)
             if ring is not None:
-                call = VideoCall(self.session, target, logger=_MEDIA, inbound=ring, **self._video_request())
+                # Of the switches only those for our own sound: nothing about a ring changes on the wire.
+                talk = {key: self.experiment[key] for key in TALK_SWITCHES if key in self.experiment}
+                call = VideoCall(self.session, target, logger=_MEDIA, inbound=ring, experiment=talk, **self._video_request())
                 call.on_audio = self._on_call_audio
                 self.last_call = call
                 call.on_close = lambda: self._ring_view_closed(ring)

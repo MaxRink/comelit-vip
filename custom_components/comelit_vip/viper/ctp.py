@@ -30,11 +30,45 @@ OP_CAPABILITIES = 0x0003
 OP_SETUP_ACK = 0x000C
 OP_RELEASE = 0x000E  # ends a connection, carries a cause byte
 OP_MEDIA_REQUEST = 0x0011
+OP_MEDIA_OFFER = 0x0012  # the vendor engine's second media message; same layout as the request
 OP_OPEN_ACTUATOR = 0x0020
 OP_OPEN_DOOR = 0x002D
 OP_REGISTER = 0x0040
 OP_REGISTER_RESPONSE = 0x0041  # the panel repeats this as a renewal
 OP_VOICE_STATUS = 0x0070  # the handset button: opens or closes the sound of a call
+
+# Every message type the vendor engine can send, read from its senders (static analysis of
+# libvipcomelit.so 7.5.0). Only the ones with an OP_ constant above are used here.
+OPCODE_NAMES = {
+    0x0001: "invite",
+    0x0003: "capabilities",
+    0x0007: "proceeding",
+    0x000A: "alerting",
+    0x000C: "answer",
+    0x000E: "release",
+    0x0011: "media request",
+    0x0012: "media offer",
+    0x0020: "set output",
+    0x002D: "open door",
+    0x0035: "door status",
+    0x0040: "register",
+    0x0041: "register response",
+    0x0044: "register renew",
+    0x0050: "capture add",
+    0x0051: "capture update",
+    0x0052: "capture result",
+    0x0060: "service action",
+    0x0061: "service status",
+    0x0070: "voice status",
+    0x0080: "lift landing request",
+    0x0081: "lift landing response",
+    0x0082: "lift call request",
+    0x0083: "lift call response",
+    0x0084: "lift status request",
+    0x0085: "lift status response",
+    0x0086: "fire alert",
+    0x0087: "set virtual input",
+}
 
 # What the Comelit app sends as its capabilities, and its answer to a call.
 APP_CAPABILITIES = bytes.fromhex("0003490027000000")
@@ -198,6 +232,25 @@ def parse_media_request(body: bytes) -> tuple[int, int] | None:
     return body[2], struct.unpack_from("<H", body, 8)[0]
 
 
+def parse_media_offer(body: bytes) -> tuple[int, str, int] | None:
+    """Return ``(medium, address, port)`` from a media offer body, or None if it is not one.
+
+    From the vendor engine (``CallFsm::handle_mediaoffer``, read statically):
+    the medium is at +2, an IPv4 address at +4, a 16 bit port at +8. That is
+    the layout of the media request, with the port where the request has its
+    handle; read the same way, low byte first. Low nibble 8 of the medium is
+    audio, high nibble 0x10 starts it, anything else stops it.
+    """
+    if len(body) < 10 or struct.unpack_from(">H", body)[0] != OP_MEDIA_OFFER:
+        return None
+    return body[2], ".".join(str(byte) for byte in body[4:8]), struct.unpack_from("<H", body, 8)[0]
+
+
+def build_media_offer(medium: int, handle: int) -> bytes:
+    """Build a media offer of our own: the audio request's body under the offer's opcode. An experiment."""
+    return struct.pack(">HBB", OP_MEDIA_OFFER, medium, 0x02) + b"\x00" * 4 + struct.pack("<H", handle) + b"\x00\x00"
+
+
 def describe_body(body: bytes) -> str:
     """Put the known fields of a release or a media request in words, for the debug log."""
     if len(body) < 2:
@@ -217,6 +270,12 @@ def describe_body(body: bytes) -> str:
         if len(body) > 10:
             text += f", settings {body[10:].hex()}"
         return text
+    offer = parse_media_offer(body)
+    if offer is not None:
+        medium, address, port = offer
+        name = _MEDIA.get(medium, f"medium {medium:#04x}")
+        start = "start" if medium & 0xF0 == 0x10 else "stop"
+        return f"media offer, {start} {name}, address {address}, port {port} ({port:#06x})"
     return ""
 
 
