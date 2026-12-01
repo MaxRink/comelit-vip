@@ -17,6 +17,12 @@
 #         target: {entity_id: input_text.gegensprechanlage_durchsage}
 #         data: {value: ""}
 #
+# The quick reply buttons are entities named after the text of each reply. The three here are the
+# default replies; see the comment at them.
+#
+# The video card is shown only during a ring, a call or a live view (card visibility, Home
+# Assistant 2024.6 or later). At rest a still is shown, and a tap on it starts the live view.
+#
 # The debug entities (debug capture, protocol trace, debug bundle, log level) are disabled on a
 # new installation; enable them on the device page before the view "Technik" can show them.
 views:
@@ -29,8 +35,9 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Eingang
+            heading: Haustür
             icon: mdi:cctv
+          # Shown only while somebody rings, a call is up or the live view runs. At rest the still below is shown.
           # 640x240 is one field of an interlaced picture: shown at 4:3, or everything looks squashed.
           - type: custom:webrtc-camera
             url: rtsp://127.0.0.1:8554/comelit
@@ -41,36 +48,46 @@ views:
             style: "video {aspect-ratio: 4 / 3; object-fit: fill;}"
             grid_options:
               columns: full
+            visibility:
+              - condition: state
+                entity: sensor.wohnzimmer_comelit_intercom_ruf
+                state:
+                  - ringing
+                  - answered
+                  - live_view
+          # At rest: the last still. A tap starts the live view, which needs the option
+          # "Live view without a ring" and Kit mode (S3-1 ON). A still never places a call.
+          - type: picture-entity
+            entity: camera.wohnzimmer_comelit_intercom_entrance
+            camera_view: auto
+            show_name: false
+            show_state: false
+            aspect_ratio: "4:3"
+            grid_options:
+              columns: full
+            tap_action:
+              action: perform-action
+              perform_action: switch.turn_on
+              target:
+                entity_id: switch.wohnzimmer_comelit_intercom_kamera_live
+            visibility:
+              - condition: state
+                entity: sensor.wohnzimmer_comelit_intercom_ruf
+                state_not:
+                  - ringing
+                  - answered
+                  - live_view
           - type: markdown
             grid_options:
               columns: full
             content: >-
-              **{{ states('sensor.wohnzimmer_comelit_intercom_ruf') }}**
+              {% set z = states('sensor.wohnzimmer_comelit_intercom_ruf') %}
+              {% set texte = {'idle': 'Bereit. Tippen auf das Bild startet die Live-Ansicht.', 'ringing': 'Es klingelt an der Haustür.',
+              'answered': 'Gespräch läuft.', 'live_view': 'Kamera live.'} %}
+              **{{ texte.get(z, 'Keine Verbindung zur Anlage.') }}**
               {% set t = state_attr('sensor.wohnzimmer_comelit_intercom_ruf', 'last_ring_timing') or {} %}
-              {% if t.first_frame_ms is defined %} · Bild nach {{ (t.first_frame_ms / 1000) | round(1) }} s{% endif %}
-              {% if t.answer_to_audio_ms is defined %} · Ton nach {{ (t.answer_to_audio_ms / 1000) | round(1) }} s{% endif %}
-          # Needs the option "Live view without a ring" and Kit mode. It goes off by itself.
-          - type: tile
-            entity: switch.wohnzimmer_comelit_intercom_kamera_live
-            name: Kamera live
-            icon: mdi:video
-          - type: tile
-            entity: number.wohnzimmer_comelit_intercom_kamera_live_dauer
-            name: Dauer
-            features:
-              - type: numeric-input
-                style: slider
-          - type: tile
-            entity: sensor.wohnzimmer_comelit_intercom_kamera_live_endet
-            name: Endet
-          - type: tile
-            entity: sensor.wohnzimmer_comelit_intercom_live_ansicht_wieder_moglich
-            name: Wieder möglich
-      - type: grid
-        cards:
-          - type: heading
-            heading: Gespräch
-            icon: mdi:account-voice
+              {% if z != 'idle' and t.first_frame_ms is defined %} · Bild nach {{ (t.first_frame_ms / 1000) | round(1) }} s{% endif %}
+              {% if z == 'answered' and t.answer_to_audio_ms is defined %} · Ton nach {{ (t.answer_to_audio_ms / 1000) | round(1) }} s{% endif %}
           - type: button
             name: Annehmen
             icon: mdi:phone
@@ -97,39 +114,58 @@ views:
                 text: Haustür öffnen?
             grid_options:
               columns: 4
+          # The live view goes off by itself.
+          - type: tile
+            entity: switch.wohnzimmer_comelit_intercom_kamera_live
+            name: Kamera live
+            icon: mdi:video
+          - type: tile
+            entity: number.wohnzimmer_comelit_intercom_kamera_live_dauer
+            name: Dauer
+            features:
+              - type: numeric-input
+                style: slider
+          - type: tile
+            entity: sensor.wohnzimmer_comelit_intercom_kamera_live_endet
+            name: Endet
+          - type: tile
+            entity: sensor.wohnzimmer_comelit_intercom_live_ansicht_wieder_moglich
+            name: Wieder möglich
+      - type: grid
+        cards:
+          - type: heading
+            heading: Sprechen
+            icon: mdi:account-voice
           - type: heading
             heading: Schnellantworten
             heading_style: subtitle
+          # One button entity per quick reply of the options. The entity id comes from the text of the
+          # reply, so these three are the ids of the default replies. If you changed the replies, or
+          # added a fourth to eighth, take the ids from the device page and add a card for each.
           - type: button
             name: Ich komme gleich.
             icon: mdi:message-reply-text
+            entity: button.wohnzimmer_comelit_intercom_ich_komme_gleich
             tap_action:
-              action: perform-action
-              perform_action: comelit_vip.quick_reply
-              data:
-                reply: 1
+              action: toggle
             grid_options:
-              columns: 4
+              columns: 6
           - type: button
             name: Paket vor die Tür
             icon: mdi:package-variant
+            entity: button.wohnzimmer_comelit_intercom_bitte_legen_sie_das_paket_vor_die_tur
             tap_action:
-              action: perform-action
-              perform_action: comelit_vip.quick_reply
-              data:
-                reply: 2
+              action: toggle
             grid_options:
-              columns: 4
+              columns: 6
           - type: button
             name: Einen Moment bitte.
             icon: mdi:timer-sand
+            entity: button.wohnzimmer_comelit_intercom_einen_moment_bitte
             tap_action:
-              action: perform-action
-              perform_action: comelit_vip.quick_reply
-              data:
-                reply: 3
+              action: toggle
             grid_options:
-              columns: 4
+              columns: 6
           - type: heading
             heading: Eigene Durchsage
             heading_style: subtitle
@@ -151,16 +187,12 @@ views:
       - type: grid
         cards:
           - type: heading
-            heading: Tür
+            heading: Haustür, Türöffner
             icon: mdi:door
           - type: entities
             grid_options:
               columns: full
             entities:
-              # Shown, never operated from here.
-              - type: simple-entity
-                entity: lock.wohnzimmer_wohnungstur
-                name: Wohnungstür
               - entity: number.wohnzimmer_comelit_intercom_tur_offen_halten
                 name: Offen halten
               - entity: button.wohnzimmer_comelit_intercom_tur_offen_halten_beenden
@@ -179,6 +211,32 @@ views:
               - {{ (r.at | as_datetime | as_local).strftime('%d.%m. %H:%M:%S') }}
               **{{ r.door }}** · {{ 'geöffnet' if r.result == 'ok' else r.result }}
               · {{ r.by }}{% if r.pulses %} · {{ r.hold_s | round(0) }} s gehalten{% endif %}
+
+              {% endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Wohnungstür
+            icon: mdi:door-closed-lock
+          # The lock of the flat door is another integration's entity (here: lock.wohnzimmer_wohnungstur).
+          # Replace it with yours, or delete the row. Shown, never operated from here.
+          - type: entities
+            grid_options:
+              columns: full
+            entities:
+              - type: simple-entity
+                entity: lock.wohnzimmer_wohnungstur
+                name: Wohnungstür
+          # The bell at the flat door is a floor call. It has no picture and nothing to open.
+          - type: markdown
+            title: Klingel an der Wohnungstür
+            grid_options:
+              columns: full
+            content: >-
+              {% set calls = (state_attr('sensor.wohnzimmer_comelit_intercom_ruf', 'recent_calls') or []) | selectattr('type', 'eq', 'floor_call') | list %}
+              {% if not calls %}Seit dem Start hat niemand an der Wohnungstür geklingelt.{% endif %}
+              {% for c in (calls | reverse | list)[:5] %}
+              - {{ (c.at | as_datetime | as_local).strftime('%d.%m. %H:%M:%S') }}
 
               {% endfor %}
       - type: grid

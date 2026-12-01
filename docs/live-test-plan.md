@@ -1,8 +1,11 @@
 # Live test plan
 
-Everything in this fork was tested against the project's fake panel. Nothing
-was tested against a real one. This is the order to try it in, on a 6741W in
-Kit mode. The door comes last, and only with somebody standing at it.
+Version 0.3.7, 2026-12-01. Covers the integration up to 0.3.6.
+
+Everything in this fork is tested against the project's fake panel. What was
+also seen on a real panel, one 6741W in Kit mode, is in the
+[hardware matrix](hardware-matrix.md); a step below is not proven by that.
+This is the order to try it in, on a 6741W in Kit mode. The door comes last, and only with somebody standing at it.
 
 Before you start:
 
@@ -347,3 +350,73 @@ the last. It was seen to take one after 20 s.
 Unknown until this is done: whether the panel sends a key frame for every
 request when they come every second, and whether the still at the start is
 the wait for a key frame at all.
+
+## 14. What 0.3.6 added
+
+0.3.6 changes no call unless a switch is set. So sections 1 to 13 hold as
+they are; run section 6 once more after the update to see that.
+
+### The options form and the entities
+
+1. Open the options. The form is in groups and only **Live view** is open.
+   Save it unchanged. Diagnostics, `options`: the same values as before,
+   stored flat.
+2. On an installation that was updated: the five debug entities (log level,
+   protocol trace, debug capture, debug capture size, debug bundle) are
+   still enabled. On a new installation they are disabled until you enable
+   them on the device page.
+3. **Responder mode** is among the configuration entities of the device.
+
+### The sensor Last live view
+
+1. Before the first live view after a restart, `sensor.*_last_live_view` is
+   `unknown` and its attribute `last_experiment` is empty.
+2. Live view on, with sound, to the timeout. The sensor's state is the time
+   the call started. Note its attributes: `answer_ms`, `video_request_ms`,
+   `voice_status_ms`, `panel_audio_request_ms`, `first_backchannel_ms`,
+   `first_video_packet_ms`, `first_video_ms`, `first_audio_ms`, `seconds`,
+   `ended_by`, `started_by`, `audio_nudges`.
+3. `audio_start` holds `first_frame_dbfs` and `leading_quiet_ms`: whether the
+   sound was there earlier and silent at first.
+4. `first_audio_ms` here is the same figure as in
+   `calls_of_our_own.recent[-1]` of the diagnostics.
+5. Two live views back to back: `after_last_call` says how long after our
+   hang-up and after the panel's close the second was tried, and
+   `busy_retries` how often it was refused as busy first.
+6. The view "Technik" of [`intercom-view.yaml`](intercom-view.yaml) shows
+   all of this.
+
+Pass: every `_ms` attribute is filled and in a plausible order: answer,
+requests, first video packet, first key frame, first sound.
+
+### The timing experiment
+
+Follow [experiment-plan-audio-start.md](experiment-plan-audio-start.md) for
+the steps and for what each variant tests. This section only checks that a
+run behaves.
+
+1. **Live view without a ring** on, Kit mode, no call up. Call
+   `comelit_vip.run_timing_experiment` with `variants: [baseline]`,
+   `calls_per_variant: 1`, `seconds: 12`. One live view comes up and ends
+   after 12 s. The entrance hears nothing: a run sends only silence.
+2. The event `comelit_vip_experiment_done` fires, and a file appears under
+   `/config/comelit_vip/experiments/`. `"stopped": null` in it means the run
+   reached its end.
+3. The sensor's `last_experiment` names the run and the file, and
+   `summary.variants.baseline.calls` is 1.
+4. Start a run of several calls and call
+   `comelit_vip.stop_timing_experiment`: the call that is up is hung up, no
+   further call is placed, and `stopped` gives the reason.
+5. Start a run and have somebody ring: the call of the run is hung up at
+   once, the ring is reported as always, and the run ends.
+6. With **Live view without a ring** off, or in Building mode: the run is
+   refused, with the reason in words, and no call is placed.
+7. Set the option **Experiment switches for calls of our own** to something
+   that is no variant: the form refuses it. Empty it again.
+
+Watch the wall monitor during a run of several calls. It must not show
+"device busy" between calls. If it does, stop the run and send the result
+file and the log of `bus_guard`.
+
+Unknown until this is done: everything the experiment plan asks. No variant
+has been shown to start the sound sooner.

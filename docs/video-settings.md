@@ -1,5 +1,7 @@
 # Video settings
 
+Version 0.3.7, 2026-12-01. Describes the integration as of 0.3.6.
+
 What the three video options do on a Comelit 6741W monitor in Kit mode, as
 measured on one on 2026-11-29. Each row is one live view at night, sound off,
 recorded for 12 s. Other panels may differ; the diagnostics show what yours

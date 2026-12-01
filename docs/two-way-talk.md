@@ -1,5 +1,7 @@
 # Two-way talk with go2rtc and WebRTC
 
+Version 0.3.7, 2026-12-01. Describes the integration as of 0.3.6.
+
 How to see a visitor, hear them and talk back from the Home Assistant app.
 
 Status: the relay side is tested against the project's fake panel and with an
@@ -134,8 +136,10 @@ The panel ends a call by itself: about 30 seconds after an answer without
 sound, about 90 seconds after the sound opened. No request extends that.
 
 Outside a ring the card shows nothing. That is intended: a call of Home
-Assistant's own needs the option **Live view without a ring** and a press on
-**Start live view**, and it has no sound.
+Assistant's own needs the option **Live view without a ring** and Kit mode.
+The switch **Live view** places such a call with sound both ways, unless the
+option **Sound in the live view** is off. A call that the button **Start
+live view**, a snapshot or a grabbed video starts has no sound.
 
 ## A notification that leads there
 

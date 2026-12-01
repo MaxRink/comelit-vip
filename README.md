@@ -1,8 +1,10 @@
 # Comelit ViP Intercom for Home Assistant
 
-Local control of a Comelit ViP or SimpleBus video door entry system. It speaks
-the native ViP protocol on your own network, TCP port 64100. No cloud, no
-Comelit account, no polling.
+Local control of a Comelit ViP video door entry monitor, and through it of
+the door entry system it is wired to. It speaks the native ViP protocol to
+the monitor on your own network, TCP port 64100. No cloud, no Comelit
+account, no polling. A device on a two-wire Simplebus2 bus has no network
+side and is never spoken to directly; see [Hardware](#hardware).
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![CI](https://img.shields.io/github/actions/workflow/status/MaxRink/comelit-vip/ci.yml?label=CI)](https://github.com/MaxRink/comelit-vip/actions/workflows/ci.yml)
@@ -15,13 +17,19 @@ domain is still `comelit_vip`, so an existing entry keeps working. See the
 [changelog](CHANGELOG.md), the [feature matrix](docs/feature-matrix.md), the
 guide to [two-way talk](docs/two-way-talk.md), the
 [architecture](docs/architecture.md) with state and sequence diagrams of every
-flow, the upgrade notes for [0.3.0](docs/upgrade-0.3.0.md) and
-[0.3.1](docs/upgrade-0.3.1.md), [0.3.2](docs/upgrade-0.3.2.md) and
-[0.3.3](docs/upgrade-0.3.3.md), [0.3.5](docs/upgrade-0.3.5.md) and
-[0.3.6](docs/upgrade-0.3.6.md), the
+flow, the [protocol reference](docs/protocol.md), the
+[hardware and firmware matrix](docs/hardware-matrix.md), the
 [video settings](docs/video-settings.md) as measured on a 6741W, and the
-[live test plan](docs/live-test-plan.md). The additions were tested against a
-fake panel, not yet against a real one.
+[live test plan](docs/live-test-plan.md).
+
+Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
+[0.3.0](docs/upgrade-0.3.0.md), [0.3.1](docs/upgrade-0.3.1.md),
+[0.3.2](docs/upgrade-0.3.2.md), [0.3.3](docs/upgrade-0.3.3.md),
+[0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md). There is no
+note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11.
+
+The additions are tested against a fake panel. On real hardware one
+combination was tried: a 6741W in Kit mode. See [Hardware](#hardware).
 
 ## Entities
 
@@ -32,20 +40,22 @@ fake panel, not yet against a real one.
 | `assist_satellite.*_entrance` | The entrance as an Assist satellite: announce, start a conversation, ask a question. |
 | `select.*_assistant`, `select.*_finished_speaking_detection` | The satellite's pipeline, and how long a pause ends a sentence. |
 | `switch.*_responder_mode` | Lets the satellite answer a ring for a conversation. Off by default. |
-| `button.*` (quick replies) | One per quick reply. Says it at the entrance during a ring or call. |
+| `button.*` (quick replies) | One per quick reply, named after its text, so its entity id comes from the text. Says it at the entrance during a ring or call. |
 | `button.*_hang_up` | Hangs up the call Home Assistant answered or placed. |
 | `event.*_doorbell` | `ring` for a visitor at an entrance panel, `floor_call` for the bell at your flat door, `internal_call` for any other call. Then `answered` if Home Assistant took it. At the end `missed_call` or `answered_elsewhere` if it did not, and always `call_ended`. Also on the bus as `comelit_vip_event`. |
 | `sensor.*_call` | `idle`, `ringing`, `answered` or `live_view`. Its attribute `recent_calls` holds the last 20 calls. |
 | `sensor.*_last_ring`, `sensor.*_last_missed_call` | When a visitor last rang, and when a call was last missed. |
 | `camera.*_entrance` | One per entrance panel. Shows the last still, or a grey placeholder. Its stream works during a ring, and after **Start live view**. |
-| `switch.*_live_view`, `number.*_live_view_timeout`, `sensor.*_live_view_ends` | Camera on and off outside a ring, its timeout, and when it ends. Needs the option. |
+| `switch.*_live_view`, `number.*_live_view_timeout`, `sensor.*_live_view_ends` | Camera on and off outside a ring, its timeout, and when it ends. The entities always exist. The call is refused, with the reason in words, unless the option **Live view without a ring** is on and the monitor is in Kit mode. |
 | `sensor.*_live_view_possible_again` | Until when the next call of our own is refused: the pause after the last one. |
 | `sensor.*_last_door_release` | When a release was last sent from here, with result, door, path, who and how long; the last 20 as an attribute. Kept across restarts. |
 | `number.*_hold_the_door_open`, `button.*_stop_holding_the_door` | See [Holding the door open](#holding-the-door-open). |
-| `switch.*_debug_capture`, `sensor.*_debug_capture_size` | See [The long debug capture](#the-long-debug-capture). |
-| `button.*_start_live_view` | One per entrance panel. Allows one call to the entrance for the next 20 seconds. Needs the option. |
-| `button.*_update_snapshot` | One per entrance panel. Takes a fresh still. This places a call. Needs the option. |
-| `button.*_grab_video` | Records a 10 second clip and a still. This places a call. Needs the option. |
+| `switch.*_debug_capture`, `sensor.*_debug_capture_size` | See [The long debug capture](#the-long-debug-capture). Both are disabled by default on a new installation. |
+| `sensor.*_last_live_view` | When the last call of our own started. Its attributes are the measured times and figures of that call. Diagnostic. |
+| `sensor.*_live_transcript`, `sensor.*_last_transcript` | See [Live transcript](#live-transcript). |
+| `button.*_start_live_view` | One per entrance panel. Allows one call to the entrance for the next 20 seconds. The button always exists; the press is refused unless the option **Live view without a ring** is on. |
+| `button.*_update_snapshot` | One per entrance panel. Takes a fresh still. This places a call, which is refused unless the option **Live view without a ring** is on. |
+| `button.*_grab_video` | Records a 10 second clip and a still. This places a call, which is refused unless the option **Live view without a ring** is on. |
 | `event.*_video_grabbed` | Fires when a clip was grabbed. Carries its paths. |
 | `event.*_panel_woke` | Fires when the monitor is back on the network after being off it. |
 | `binary_sensor.*_connection` | The link to the monitor. Diagnostic. |
@@ -53,8 +63,14 @@ fake panel, not yet against a real one.
 | `sensor.*_last_connected` | When the link last came up. Diagnostic. |
 | `number.*_speaking_volume` | Volume of everything said at the entrance, 0 to 200 %. |
 | `button.*_reconnect` | Reconnects now. Diagnostic. |
-| `select.*_log_level`, `switch.*_protocol_trace`, `button.*_capture_debug_bundle` | See [Debugging](#debugging). |
+| `select.*_log_level`, `switch.*_protocol_trace`, `button.*_capture_debug_bundle` | See [Debugging](#debugging). All three are disabled by default on a new installation. |
 | `binary_sensor.*_bus_guard` | On while calls to the entrance are refused to spare the shared bus. Diagnostic. |
+
+Five debug entities are created disabled on a new installation: the log
+level select, the protocol trace switch, the debug capture switch, the debug
+capture size sensor and the debug bundle button. Enable them on the device
+page when you need them. An installation that had them before 0.3.6 keeps
+them enabled.
 
 It can also record a clip on each ring. The panel's own stored recordings
 cannot be read over the protocol.
@@ -97,9 +113,11 @@ session saw since Home Assistant started.
 ## Not included
 
 **Releases of the entrance door by other flats.** Nothing known says the
-monitor passes them on. On Simplebus2 a release is a command from a flat's
-unit to the entrance panel on the bus; the monitor's network side carries the
-calls addressed to its own flat. No published protocol note and no trace so
+monitor passes them on. On a Simplebus2 system a release is a command from a
+flat's unit to the entrance panel, and it travels on the two wires. Those
+units are not peers of this integration: they have no network side. The only
+peer is the monitor, and its network side carries the calls addressed to its
+own flat. No published protocol note and no trace so
 far shows a frame for another flat, and the frame some notes call "door
 opened" is the end of the flat's own call. It is not ruled out either. The
 diagnostics count traffic nobody asked for (`history.unsolicited`), and the
@@ -116,12 +134,107 @@ which neighbour opens when is their data, not yours.
 
 ## Hardware
 
-Written against a **Comelit 6741W** Mini hands free Wi-Fi monitor, model `MSVF`
-on firmware 2.1.3, on a SimpleBus system with one entrance panel. The 6701W,
-6742W, 6842W and the 1456 gateways speak the same protocol; the door and
-configuration parts are shared with other projects running on them. Ring
-events and video are only confirmed on the Mini and 6701W. A 1456B building
-gateway is reported to open doors but not to stream.
+One combination is tested by this fork: a **Comelit 6741W** Mini hands-free
+Wi-Fi monitor, model id `MSVF`, firmware 2.1.3, in Kit mode (S3-1 ON), on a
+Simplebus2 system with one entrance panel. Everything else is untested here.
+The vendor's app uses one engine for all the models below, so the same
+protocol is expected, but firmware decides behaviour as much as the model
+does.
+
+| Model id | Product | Connectivity | Firmware tested | Status |
+|---|---|---|---|---|
+| `MSVF` | 6741W Mini hands-free Wi-Fi | Wi-Fi only, 2.4 GHz | 2.1.3 | tested, Kit mode |
+| `MSVU` | 6741W, second id | as `MSVF` | none | untested |
+| `MnWi` | 6742W Mini ViP Wi-Fi | Wi-Fi, RJ45, PoE | none | untested |
+| `MxWi` | 6842W Maxi ViP 7 inch Wi-Fi | Wi-Fi, RJ45, PoE | none | untested |
+| `Vist` | Visto Wi-Fi ViP | Wi-Fi | none | untested |
+| `VstE`, `VSSE` | Visto Ethernet ViP | Ethernet | none | untested |
+| not read | LS8741, PL6741, PL6741BM, CR7741, TP6842 | not checked | none | untested |
+| `Extd`, `ExBM` | 1456 gateway | not checked | none | untested |
+| `ExtS`, `ExBS` | 1456S gateway | not checked | none | untested |
+| none | 1456B | not established | none | hearsay: the app cannot identify it |
+| none | 1469 Simplebus interface for ViP | not checked | none | untested, not supported directly |
+| `HSrv` | Comelit Hub | not checked | none | out of scope |
+| none | 6701W | two-wire only, no IP interface | does not apply | out of scope |
+
+The [hardware and firmware matrix](docs/hardware-matrix.md) has the full
+table with its sources, the two community reports that depend on the
+firmware (a 6742W on 2.4.1 and a 1456S on 1.6.2), and how to report a
+device.
+
+Three corrections to what this section said before:
+
+- **6701W.** The claim that rings and video were "confirmed on the Mini and
+  6701W" is withdrawn. The 6701W datasheet describes a two-wire monitor
+  without any IP interface. Either the unit tested back then was a 6741W or
+  6742W under the wrong name, or a 6701W sat behind a gateway and the
+  gateway was the peer. Which, is not known.
+- **1456, 1456S, 1456B.** These are three devices. The app knows the first
+  two and has no name for a 1456B. A gateway answers registration and door
+  commands; it is not a monitor, and a 1456S on firmware 1.6.2 was reported
+  not to deliver rings to a local client.
+- **6742W and 6842W.** Named by the app, never run with this integration.
+
+### Two-wire systems
+
+A two-wire Simplebus2 endpoint, a phone, a monitor such as the 6701W, or an
+entrance panel, has no IP stack. It cannot be a peer on port 64100, and
+nothing in this integration can address it. It is reached only through a
+device with a network side in front of it:
+
+- a monitor such as the 6741W, which carries the calls of its own flat (the
+  tested case);
+- a riser port of a 1456 gateway (untested);
+- the 1469, the one bridge Comelit publishes between ViP and Simplebus. The
+  1469 is not in the app's model list, so it never appears as a model id.
+  It is untested and not supported directly.
+
+If your home has two-wire units only and none of these, this integration has
+nothing to connect to. Two community projects work on the bus itself:
+[Elektroarzt/simplebus2-mqtt-bridge](https://github.com/Elektroarzt/simplebus2-mqtt-bridge),
+an ESP32 bridge from Simplebus2 to MQTT with bell, door opening and Home
+Assistant discovery, and
+[andrea-zanetti/comeunlit](https://github.com/andrea-zanetti/comeunlit), a
+Simplebus protocol reference from bus captures. Neither is part of this
+project.
+
+### Firmware
+
+There is no local firmware update for a 6741W and no public image. Updates
+come through the Comelit Cloud only. This integration has no updater and
+stores no Comelit cloud credentials. See
+[Firmware reality](docs/hardware-matrix.md#firmware-reality).
+
+## Network requirements
+
+- **The 6741W is Wi-Fi only.** Its datasheet lists IEEE 802.11 b/g/n at
+  2.4 GHz on 13 channels and no Ethernet. Every statement here about reaching
+  a 6741W on the network is a statement about that Wi-Fi link. The 6742W and
+  the 6842W list RJ45 and PoE as well.
+- **Give it a stable 2.4 GHz network.** A dedicated 2.4 GHz SSID or a fixed
+  channel is recommended. Band steering, a crowded channel and roaming
+  between access points all show here as disconnects and late rings.
+- **Ports the integration uses.** TCP 64100 to the monitor for everything:
+  commands, calls, video and sound. UDP 24199 to the monitor's address, for
+  the discovery request that returns model, firmware and MAC; without an
+  answer the integration still works and shows no model. TCP 8080 at setup,
+  to read the tokens from the panel's web interface, unless you paste a
+  token. Nothing is opened from the monitor to Home Assistant.
+- **Other ports the panel answers.** An independent teardown of a 6741W
+  found 53, 8080 and 8443 open next to 64100. The integration uses none of
+  them besides 8080 at setup.
+- **Across VLANs.** Nothing is broadcast: every packet goes to the address
+  you entered. Allow TCP 64100 and UDP 24199 to the monitor, and TCP 8080
+  for setup.
+- **Building mode.** A monitor in Building mode switches its radio off
+  between calls. It then disappears from the network entirely: no ping, no
+  port. That is not a fault of the Wi-Fi. See
+  [Kit mode and Building mode](#kit-mode-and-building-mode).
+- **Signal quality.** The integration cannot read the panel's signal
+  strength (RSSI), its channel or the access point it is joined to (BSSID).
+  No message the integration uses carries them; only your access point
+  knows them. Look there when the link drops, and compare with
+  `history.link_events` in the diagnostics.
 
 ## Give Home Assistant its own user
 
@@ -286,22 +399,62 @@ other stations too.
 When the panel closes the connection, the log names the last command sent
 before it and whether a call was up. The same is in the diagnostics.
 
-## Building mode, Kit mode and a sleeping monitor
+## Kit mode and Building mode
 
-A 6741W is installed in Building mode or in Kit mode, by DIP switch S3-1 on its
-back. The mode decides whether Home Assistant can reach it at all.
+A 6741W runs in one of two modes. The mode is set with **DIP switch 1 of
+block S3** on the back of the monitor (manual MT_6741): **ON is Kit mode,
+OFF is Building mode**. It decides whether Home Assistant can reach the
+monitor at all.
 
-- **Building mode** (0.1 W in standby). The monitor switches its Wi-Fi off
-  between calls. A call on the bus or a touch on its screen wakes it. Nothing
-  sent over the network wakes it. Door release and video work only during a
-  call or right after it. Self activation and actuators are not available.
-- **Kit mode** (1.9 W in standby). The monitor stays on the network. Kit mode
-  needs a suitable power supply and has unit count limits; ask your installer.
+| | Building mode (S3-1 OFF) | Kit mode (S3-1 ON) |
+|---|---|---|
+| Standby power | 0.1 W | 1.9 W |
+| Wi-Fi between calls | off | on |
+| Answering calls, door release during a call | yes | yes |
+| Self activation (video without a ring) | no | yes |
+| Actuator control | no | yes |
+| WiFree "Link" key programming | no | yes |
 
-The integration reads the monitor's `pm-always-on` flag and shows it as the
-binary sensor **Power management always on**. Off is taken as Building mode, on
-as Kit mode. This is inferred, not documented. The option **Monitor mode**
-overrides it.
+- **Building mode.** The monitor switches its Wi-Fi off between calls. A call
+  on the bus or a touch on its screen wakes it. Nothing sent over the network
+  wakes it. Door release and video work only during a call or right after
+  it. A monitor in Building mode cannot call the entrance by itself. That is
+  how the monitor is made, not a limit of this integration, and it is why
+  the integration refuses a live view, a snapshot and a grabbed video in
+  Building mode with an error instead of trying.
+- **Kit mode.** The monitor stays on the network. Kit mode does everything
+  Building mode does and adds self activation and actuator control.
+
+**Kit mode has limits.** It needs one of these controllers, and the system
+has to stay within the unit counts of the manual:
+
+| Controller | Internal units at most | Of them 6741W at most |
+|---|---|---|
+| 1210 or 1210A | 20 | 10 |
+| 1209 | 16 | 4 |
+| 4888C | revision 053 or later; counts as in the manual | |
+
+Beyond these limits the manual says the 6741W must be set to Building mode.
+So a monitor in a larger building is in Building mode for a reason, and its
+owner cannot simply switch it. Ask the installer before you move the switch.
+The manual also reserves the code `*240` for the concierge switchboard.
+
+**A kit is not Kit mode.** Comelit sells bundles called "KIT RANGE", for
+example an entrance panel, a 1209 controller and a 6741W in one box, and a
+product family called "SimpleKit". Those are catalogue names. A monitor
+bought in a bundle is the same monitor, speaks the same protocol, and is in
+whatever mode its switch S3-1 says. In this documentation "Kit mode" always
+means the switch position, written "Kit mode (S3-1 ON)" where it could be
+mistaken.
+
+**How the integration knows the mode.** It cannot see the switch. It reads
+the flag `sbc.pm-always-on` from the monitor's configuration and shows it as
+the binary sensor **Power management always on**. Off is taken as Building
+mode, on as Kit mode. This is an inference from the flag's name, from the
+vendor's app, which shows the same flag as a kit or building label, and from
+one monitor. That the flag follows the switch one to one is not proven. The
+option **Monitor mode (DIP switch S3-1)** overrides it; set it if the sensor
+and your switch disagree.
 
 What the integration does about it:
 
@@ -362,48 +515,60 @@ your access point reports that the monitor joined the Wi-Fi.
 
 ## Options
 
-| Option | Default | Meaning |
-|---|---|---|
-| RTSP port | 8554 | Port the built in relay listens on. |
-| Let other devices reach the stream | off | Bind every interface instead of loopback. |
-| Address for other devices | detected | Host to advertise in `camera.attributes.stream_url`. |
-| Take a picture when somebody rings | off | Capture a still so the camera card shows the last visitor. |
-| Record on ring | off | Save a clip when somebody rings. |
-| Clip length | 15 s | How long that clip runs. |
-| Folder | `comelit_vip` inside Home Assistant's media folder | Where clips are written. Must be a media folder or an allowed path. On Home Assistant OS and in Docker that is `/media/comelit_vip`; in a venv it is `media/comelit_vip` under the configuration directory. |
-| Preview on ring | on | Join a ring from an entrance without answering; keep its first picture. Also replies to the ring at once, which makes a door press quicker. |
-| Preview clip | 5 s | Length of the clip of a ring, 0 to 30. 0: picture only. |
-| Longest conversation of the satellite | 60 s | 10 to 85. |
-| Live transcript of what the visitor says | off | See [Live transcript](#live-transcript). |
-| Tell a voice from noise with the voice detector of Assist | on | Off: the sound level decides where an utterance starts. |
-| Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. |
-| Allow an engine that is not local | off | Without it a cloud engine is refused. |
-| Pause that ends an utterance | 500 ms | 300 to 1500. |
-| Interim text | on | Transcribes a long utterance again every 1.5 s. |
-| Keep transcripts | off | Save the satellite's conversations as text. |
-| Days to keep transcripts | 30 | |
-| Speaker identification service | empty | Experimental. A local address only. |
-| Quick replies | three German sentences | One per line, at most eight. Each becomes a button. A single `-` means none. |
-| Saying something answers the ring | on | Off: replies are refused until the ring was answered. |
-| Volume of spoken text and sounds | 100 % | 10 to 400. Not for the live microphone. |
-| Live view without a ring | off | Allows calls of Home Assistant's own to the entrance. Kit mode only. |
-| Longest call to the entrance | 30 s | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. |
-| Pause after a call of our own | 20 s | The longest the next one is refused. 0 to 120. |
-| Pause once the panel has closed the call | 5 s | The panel closes its side of a call a moment after the hang-up. The next live view waits this long from then, not the whole pause; busy is tried again after 2 s and 4 s. 0: always the whole pause. |
-| Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). |
-| Frame rate to ask for | 16 | 5 to 30. A 6741W sends 15.5 at most and does not honour 5. |
-| Ask for a key frame every | 0 s | 0 leaves it to the panel: one every four seconds. 1 or 2 gives a viewer that joins late its picture sooner. |
-| Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. |
-| Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). |
-| Time between the releases of a hold | 3 s | 1 to 10. |
-| Debug capture (days) | 0 | See [The long debug capture](#the-long-debug-capture). 0 to 14. |
-| Debug capture: largest size on disk | 2048 MB | The oldest hours go first. |
-| Debug bundle: hours of capture to include | 24 | 0 leaves it out. |
-| Seconds of call per minute on the shared bus | 45 | How long the relay's own calls may hold the bus within a minute, 5 to 60. |
-| Monitor mode | automatic | Building or Kit. Automatic infers it from `pm-always-on`. |
-| Keep-awake interval | by mode | Seconds of silence before a `server-info` probe, 10 to 240. Empty: 30 in Kit mode, 240 otherwise. |
-| Wake probe interval | 3 s | How often the monitor's port is tried while the link is down, unless the monitor is in Kit mode. 1 to 30. |
-| Longest wait between reconnect attempts | 30 s | Kit mode. 5 to 600 seconds. |
+The options form is in groups; only **Live view** is open when the form
+opens. The labels below are the ones of the form. The options are stored
+flat, under the key in the last column.
+
+| Group | Option | Default | Meaning | Key |
+|---|---|---|---|---|
+| Live view | Live view without a ring (calls the entrance on the shared bus) | off | Allows calls of Home Assistant's own to the entrance. Kit mode (S3-1 ON) only. | `live_view` |
+| Live view | Longest call to the entrance in seconds | 30 | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. | `live_view_seconds` |
+| Live view | Sound in the live view | on | The call of the **Live view** switch opens the sound: you hear the entrance and can talk. Off: picture only. A snapshot and a grabbed video are always silent. | `live_view_sound` |
+| Picture | Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). | `video_size` |
+| Picture | Frame rate to ask for | 16 | 5 to 30. A 6741W sends 15.5 at most and does not honour 5. | `video_fps` |
+| Picture | Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. | `video_bitrate` |
+| Advanced: picture | Ask for a key frame every | 0 s | 0 leaves it to the panel: one every four seconds. 1 or 2 gives a viewer that joins late its picture sooner. 0 to 10. | `video_key_frame_seconds` |
+| Talking and speech | Quick replies, one per line | three German sentences | At most eight. Each becomes a button. A single `-` means none. | `quick_replies` |
+| Talking and speech | Volume of spoken text and sounds | 100 % | 0 to 200. Not for the live microphone. | `talk_gain` |
+| Talking and speech | Saying something answers the ring | on | Off: replies are refused until the ring was answered. | `speak_auto_answer` |
+| Talking and speech | Longest conversation of the satellite in seconds | 60 | 10 to 85. | `conversation_seconds` |
+| Talking and speech | Live transcript of what the visitor says | off | See [Live transcript](#live-transcript). | `live_transcript` |
+| Talking and speech | Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. | `transcript_stt` |
+| Talking and speech | Allow a speech-to-text engine that is not local | off | Without it a cloud engine is refused. | `transcript_cloud_ok` |
+| Talking and speech | Keep transcripts of the satellite's conversations | off | Save the satellite's conversations as text. | `transcripts` |
+| Talking and speech | Days to keep transcripts | 30 | 1 to 365. | `transcript_days` |
+| Advanced: talking and speech | Pause that ends an utterance | 500 ms | 300 to 1500. | `transcript_vad_ms` |
+| Advanced: talking and speech | Show interim text while somebody is still speaking | on | Transcribes a long utterance again every 1.5 s. | `transcript_interim` |
+| Advanced: talking and speech | Tell a voice from noise with the voice detector of Assist | on | Off: the sound level decides where an utterance starts. | `transcript_voice_detector` |
+| Advanced: talking and speech | Speaker identification service (experimental, local only) | empty | A local address only. | `speaker_id_url` |
+| Door | Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). 0 to 30. | `door_hold_seconds` |
+| Door | Time between the releases of a hold | 3 s | 1 to 10. | `door_hold_interval` |
+| Ring | Preview on ring | on | Join a ring from an entrance without answering; keep its first picture. Also replies to the ring at once, which makes a door press quicker. | `preview_on_ring` |
+| Ring | Preview clip in seconds (0: no clip) | 5 | Length of the clip of a ring, 0 to 30. 0: picture only. | `preview_clip_seconds` |
+| Ring | Take a picture when somebody rings | off | Capture a still after the ring so the camera card shows the last visitor. Places a call; needs **Live view without a ring**. | `snapshot_on_ring` |
+| Ring | Record a clip when someone rings | off | Save a clip after the ring. Places a call; needs **Live view without a ring**. | `record_on_ring` |
+| Ring | Clip length in seconds | 15 | How long that clip runs, 5 to 120. | `record_seconds` |
+| Ring | Folder for clips | `comelit_vip` inside Home Assistant's media folder | Where clips are written. Must be a media folder or an allowed path. On Home Assistant OS and in Docker that is `/media/comelit_vip`; in a venv it is `media/comelit_vip` under the configuration directory. | `record_path` |
+| Recording and troubleshooting | Debug capture (days) | 0 | See [The long debug capture](#the-long-debug-capture). 0 to 14. | `capture_days` |
+| Recording and troubleshooting | Parts the log level applies to (none: all) | none | Narrows the level of `select.*_log_level` to the chosen loggers; the others stay at info. See [Debugging](#debugging). | `log_subsystems` |
+| Advanced: troubleshooting and experiments | Protocol trace switches itself off after | 30 min | 1 to 240. | `trace_minutes` |
+| Advanced: troubleshooting and experiments | Protocol trace also to a file | off | Also writes `comelit_vip/trace-<time>.log` in the configuration folder. | `trace_file` |
+| Advanced: troubleshooting and experiments | Debug capture: largest size on disk | 2048 MB | The oldest hours go first. 50 to 20000. | `capture_max_mb` |
+| Advanced: troubleshooting and experiments | Debug bundle: hours of capture to include | 24 | 0 leaves it out. Up to 168. | `capture_bundle_hours` |
+| Advanced: troubleshooting and experiments | Experiment switches for calls of our own | empty | One line of switches that changes how every call of our own is set up. Empty is the call of 0.3.5. See [the experiment plan](docs/experiment-plan-audio-start.md). | `experiment` |
+| Connection | RTSP port | 8554 | Port the built in relay listens on. | `rtsp_port` |
+| Connection | Let other devices reach the stream | off | Bind every interface instead of loopback. | `expose_stream` |
+| Connection | Address other devices should use (for example for Frigate) | detected | Host to advertise in `camera.attributes.stream_url`. | `rtsp_host` |
+| Connection | Monitor mode (DIP switch S3-1) | automatic | Building or Kit. Automatic infers it from `pm-always-on`. | `monitor_mode` |
+| Advanced: connection and bus | Keep-awake interval in seconds (empty: by mode) | by mode | Seconds of silence before a `server-info` probe, 10 to 240. Empty: 30 in Kit mode, 240 otherwise. | `keepalive_interval` |
+| Advanced: connection and bus | Kit mode: longest wait between reconnect attempts in seconds (empty: 30) | 30 | Kit mode. 5 to 600 seconds. | `reconnect_max` |
+| Advanced: connection and bus | Wake probe interval in seconds | 3 | How often the monitor's port is tried while the link is down, unless the monitor is in Kit mode. 1 to 30. | `probe_interval` |
+| Advanced: connection and bus | Seconds of call per minute on the shared bus | 45 | How long the relay's own calls may hold the bus within a minute, 5 to 60. | `call_budget` |
+| Advanced: connection and bus | Pause after a call of our own | 20 s | The longest the next one is refused. 0 to 120. | `call_cooldown` |
+| Advanced: connection and bus | Pause once the panel has closed the call | 5 s | The panel closes its side of a call a moment after the hang-up. The next live view waits this long from then, not the whole pause; busy is tried again after 2 s and 4 s. 0: always the whole pause. | `call_cooldown_min` |
+
+The log level itself is not in the form. It is set with `select.*_log_level`
+and stored as the option `log_level`.
 
 ## Video
 
@@ -414,7 +579,7 @@ There are two kinds of call:
 
 - **A ring.** Somebody rang. The bus is in use anyway.
 - **A call of Home Assistant's own** to the entrance, when nobody rang. Comelit
-  calls it self activation. It works in Kit mode only.
+  calls it self activation. It works in Kit mode (S3-1 ON) only.
 
 ### Picture and sound of a ring
 
@@ -653,7 +818,7 @@ and diagnostics hold lengths and times only. The sensors' `turns` and
 the latest utterance, is recorded like any state: exclude the two sensors in
 the recorder if you do not want that.
 
-### Kit mode, bus-friendly
+### Calls of our own in Kit mode (S3-1 ON), bus-friendly
 
 Calls of Home Assistant's own are **off by default**. The option **Live view
 without a ring** switches them on. Even then:
@@ -912,10 +1077,14 @@ Two blueprints and a dashboard view are shipped. They are yours to change.
 - [`responder.yaml`](blueprints/automation/comelit_vip/responder.yaml): see
   [Responder mode](#responder-mode-the-satellite-answers-for-you).
 - [`docs/intercom-view-generic.yaml`](docs/intercom-view-generic.yaml): a
-  dashboard of two views. "Türklingel" has video, sound and microphone
-  through the WebRTC Camera card, the live view switch and its duration,
-  Annehmen, Auflegen, Tür öffnen, the quick replies, an announcement field,
-  the door and the transcript. "Technik" has what is measured: the times of
+  dashboard of two views. "Türklingel" has a section for the entrance door
+  ("Haustür") and one for the flat door ("Wohnungstür"). The entrance shows
+  video, sound and microphone through the WebRTC Camera card, at 4:3, only
+  while somebody rings, a call is up or the live view runs. At rest it
+  shows the last still, and a tap on it switches the live view on. Below
+  are a status line, Annehmen, Auflegen, Tür öffnen, the live view switch
+  and its duration, the quick replies as their button entities, an
+  announcement field, the record of door releases and the transcript. "Technik" has what is measured: the times of
   the last live view, the bus guard, the capture, the timing experiments.
   [`docs/intercom-view.yaml`](docs/intercom-view.yaml) is the same with the
   German entity ids of one installation.
@@ -952,6 +1121,10 @@ Everything needed to find out what happened is switched from the UI. No YAML.
 | Anything on the wire | **Protocol trace**, repeat the problem, **Capture debug bundle** | the zip |
 
 ### The controls
+
+The log level select, the protocol trace switch, the debug capture switch,
+its size sensor and the debug bundle button are disabled by default on a
+new installation. Enable them on the device page first.
 
 - `select.*_log_level`: warning, info or debug. Info is the default: at info
   every change of state and every reconnect is logged with its cause. The
