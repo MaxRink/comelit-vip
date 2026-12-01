@@ -1,152 +1,43 @@
 {
-  "exceptions": {
-    "panel_asleep": {
-      "message": "Panel schläft (Building mode). Öffnen nur während eines Anrufs möglich."
-    }
-  },
-  "selector": {
-    "monitor_mode": {
-      "options": {
-        "auto": "Automatisch",
-        "building": "Building mode",
-        "kit": "Kit mode"
-      }
-    }
-  },
-  "entity": {
-    "binary_sensor": {
-      "connection": {
-        "name": "Verbindung"
-      },
-      "always_on": {
-        "name": "Energieverwaltung immer an"
-      },
-      "bus_guard": {
-        "name": "Bus-Schutz"
-      }
-    },
-    "button": {
-      "reconnect": {
-        "name": "Neu verbinden"
-      },
-      "live_view": {
-        "name": "Live ansehen"
-      },
-      "grab_video": {
-        "name": "Video aufnehmen"
-      },
-      "answer": {
-        "name": "Annehmen"
-      },
-      "hang_up": {
-        "name": "Auflegen"
-      },
-      "debug_bundle": {
-        "name": "Debug-Paket erstellen"
-      },
-      "door_hold_stop": {
-        "name": "Tür offen halten beenden"
-      }
-    },
-    "sensor": {
-      "last_connected": {
-        "name": "Zuletzt verbunden"
-      },
-      "call_state": {
-        "name": "Ruf",
-        "state": {
-          "idle": "Ruhe",
-          "ringing": "Klingelt",
-          "answered": "Im Gespräch",
-          "live_view": "Live-Ansicht"
+  "config": {
+    "step": {
+      "user": {
+        "title": "Comelit ViP Sprechanlage",
+        "description": "Gib die Adresse des WLAN-Monitors ein. Lass das Token leer, um es aus der Installateur-Weboberfläche des Monitors zu lesen.",
+        "data": {
+          "host": "Host",
+          "password": "Installateur-Passwort",
+          "token": "Benutzer-Token (optional)",
+          "web_port": "Web-Port für Installateure",
+          "port": "ViP-Port"
         }
       },
-      "last_ring": {
-        "name": "Letztes Klingeln"
+      "reauth_confirm": {
+        "title": "Die Sprechanlage hat das Token abgelehnt",
+        "description": "Die Sprechanlage unter {host} akzeptiert Home Assistant nicht mehr. Gib ein neues Benutzer-Token ein, oder lass das Token leer und gib das Installateur-Passwort ein, um erneut einen Benutzer auszuwählen. Die Adresse kann hier nicht geändert werden.",
+        "data": {
+          "password": "Installateur-Passwort",
+          "token": "Benutzer-Token (optional)"
+        }
       },
-      "last_missed": {
-        "name": "Letzter verpasster Ruf"
-      },
-      "live_until": {
-        "name": "Kamera live endet"
-      },
-      "live_transcript": {
-        "name": "Live-Transkript"
-      },
-      "last_transcript": {
-        "name": "Letztes Transkript"
-      },
-      "cooldown_ends": {
-        "name": "Live-Ansicht wieder möglich"
-      },
-      "last_door_release": {
-        "name": "Letzte Türöffnung"
-      },
-      "debug_capture": {
-        "name": "Debug-Aufzeichnung Größe"
-      },
-      "last_live_view": {
-        "name": "Letzte Live-Ansicht"
+      "pick_user": {
+        "title": "Welcher Benutzer soll Home Assistant sein?",
+        "description": "Jeder Eintrag ist ein gekoppeltes Gerät. Wähle einen Platz, den kein Telefon benutzt; zwei Clients mit demselben Benutzer stören sich gegenseitig bei Anrufen. Ist keiner frei, füge auf der Seite Benutzer der Sprechanlage ein Gerät hinzu.",
+        "data": {
+          "user_slot": "App-Benutzer"
+        }
       }
     },
-    "event": {
-      "video_grabbed": {
-        "name": "Video aufgenommen"
-      },
-      "panel_woke": {
-        "name": "Panel aufgewacht"
-      },
-      "doorbell": {
-        "state_attributes": {
-          "event_type": {
-            "state": {
-              "ring": "Klingeln",
-              "internal_call": "Interner Ruf",
-              "call_ended": "Ruf beendet",
-              "floor_call": "Etagenruf",
-              "answered": "Angenommen",
-              "answered_elsewhere": "Woanders angenommen",
-              "missed_call": "Verpasster Ruf"
-            }
-          }
-        },
-        "name": "Türklingel"
-      }
+    "error": {
+      "cannot_connect": "Die Sprechanlage ist nicht erreichbar.",
+      "invalid_password": "Das Installateur-Passwort wurde abgelehnt.",
+      "invalid_token": "Die Sprechanlage hat dieses Benutzer-Token abgelehnt.",
+      "no_token": "Auf der Sprechanlage wurde kein App-Benutzer gefunden. Kopple zuerst die Comelit-App oder gib ein Token ein."
     },
-    "assist_satellite": {
-      "satellite": {
-        "name": "Türstation"
-      }
-    },
-    "switch": {
-      "responder_mode": {
-        "name": "Anrufbeantworter"
-      },
-      "protocol_trace": {
-        "name": "Protokoll-Trace"
-      },
-      "live_view": {
-        "name": "Kamera live"
-      },
-      "debug_capture": {
-        "name": "Debug-Aufzeichnung"
-      }
-    },
-    "select": {
-      "log_level": {
-        "name": "Log-Level"
-      }
-    },
-    "number": {
-      "live_view_timeout": {
-        "name": "Kamera live Dauer"
-      },
-      "tts_volume": {
-        "name": "Sprechlautstärke"
-      },
-      "door_hold": {
-        "name": "Tür offen halten"
-      }
+    "abort": {
+      "already_configured": "Diese Sprechanlage ist bereits eingerichtet.",
+      "reauth_successful": "Die erneute Authentifizierung war erfolgreich.",
+      "reauth_failed": "Den Eintrag, der erneut authentifiziert werden sollte, gibt es nicht mehr."
     }
   },
   "options": {
@@ -340,6 +231,463 @@
       "not_local": "Der Dienst zur Sprechererkennung muss im lokalen Netz sein.",
       "stt_not_local": "Diese Spracherkennung ist nicht als lokal bekannt. Die Sprache der Besucher würde das Haus verlassen. Wähle eine lokale Erkennung oder setze den Haken, der diese erlaubt.",
       "bad_experiment": "Die Experiment-Schalter wurden nicht verstanden. Ein Variantenname oder Paare key=value; siehe docs/experiment-plan-audio-start.md."
+    }
+  },
+  "entity": {
+    "event": {
+      "doorbell": {
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Klingeln",
+              "call_ended": "Ruf beendet",
+              "internal_call": "Interner Ruf",
+              "floor_call": "Etagenruf",
+              "answered": "Angenommen",
+              "answered_elsewhere": "Woanders angenommen",
+              "missed_call": "Verpasster Ruf"
+            }
+          }
+        },
+        "name": "Türklingel"
+      },
+      "video_grabbed": {
+        "name": "Video aufgenommen",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "video_grabbed": "Video aufgenommen"
+            }
+          }
+        }
+      },
+      "panel_woke": {
+        "name": "Panel aufgewacht",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "panel_woke": "Panel aufgewacht"
+            }
+          }
+        }
+      }
+    },
+    "camera": {
+      "entrance": {
+        "name": "Eingang"
+      }
+    },
+    "button": {
+      "snapshot": {
+        "name": "Schnappschuss aktualisieren"
+      },
+      "reconnect": {
+        "name": "Neu verbinden"
+      },
+      "live_view": {
+        "name": "Live ansehen"
+      },
+      "grab_video": {
+        "name": "Video aufnehmen"
+      },
+      "answer": {
+        "name": "Annehmen"
+      },
+      "hang_up": {
+        "name": "Auflegen"
+      },
+      "debug_bundle": {
+        "name": "Debug-Paket erstellen"
+      },
+      "door_hold_stop": {
+        "name": "Tür offen halten beenden"
+      }
+    },
+    "binary_sensor": {
+      "connection": {
+        "name": "Verbindung"
+      },
+      "always_on": {
+        "name": "Energieverwaltung immer an"
+      },
+      "bus_guard": {
+        "name": "Bus-Schutz"
+      }
+    },
+    "sensor": {
+      "last_connected": {
+        "name": "Zuletzt verbunden"
+      },
+      "call_state": {
+        "name": "Ruf",
+        "state": {
+          "idle": "Ruhe",
+          "ringing": "Klingelt",
+          "answered": "Im Gespräch",
+          "live_view": "Live-Ansicht"
+        }
+      },
+      "last_ring": {
+        "name": "Letztes Klingeln"
+      },
+      "last_missed": {
+        "name": "Letzter verpasster Ruf"
+      },
+      "live_until": {
+        "name": "Kamera live endet"
+      },
+      "live_transcript": {
+        "name": "Live-Transkript"
+      },
+      "last_transcript": {
+        "name": "Letztes Transkript"
+      },
+      "cooldown_ends": {
+        "name": "Live-Ansicht wieder möglich"
+      },
+      "last_door_release": {
+        "name": "Letzte Türöffnung"
+      },
+      "debug_capture": {
+        "name": "Debug-Aufzeichnung Größe"
+      },
+      "last_live_view": {
+        "name": "Letzte Live-Ansicht"
+      }
+    },
+    "assist_satellite": {
+      "satellite": {
+        "name": "Türstation"
+      }
+    },
+    "switch": {
+      "responder_mode": {
+        "name": "Anrufbeantworter"
+      },
+      "protocol_trace": {
+        "name": "Protokoll-Trace"
+      },
+      "live_view": {
+        "name": "Kamera live"
+      },
+      "debug_capture": {
+        "name": "Debug-Aufzeichnung"
+      }
+    },
+    "select": {
+      "log_level": {
+        "name": "Log-Level",
+        "state": {
+          "warning": "Warnung",
+          "info": "Info",
+          "debug": "Debug"
+        }
+      }
+    },
+    "number": {
+      "live_view_timeout": {
+        "name": "Kamera live Dauer"
+      },
+      "tts_volume": {
+        "name": "Sprechlautstärke"
+      },
+      "door_hold": {
+        "name": "Tür offen halten"
+      }
+    }
+  },
+  "selector": {
+    "monitor_mode": {
+      "options": {
+        "auto": "Automatisch",
+        "building": "Building mode",
+        "kit": "Kit mode"
+      }
+    }
+  },
+  "exceptions": {
+    "panel_asleep": {
+      "message": "Panel schläft (Building mode). Öffnen nur während eines Anrufs möglich."
+    }
+  },
+  "services": {
+    "grab_video": {
+      "name": "Video aufnehmen",
+      "description": "Ruft den Eingang an, nimmt einen kurzen Clip auf, legt auf und gibt die Dateipfade zurück. Nur im Kit-Modus. Wird während eines Anrufs und öfter als alle 30 Sekunden abgelehnt. Braucht die Option Live-Ansicht ohne Klingeln.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "duration": {
+          "name": "Dauer",
+          "description": "Länge des Clips in Sekunden. Nie länger als die Grenze für Anrufe zum Eingang."
+        },
+        "filename": {
+          "name": "Dateiname",
+          "description": "Wohin der Clip gespeichert wird, mit der Endung .mp4, in einem Medienordner oder einem erlaubten Pfad. Leer: ein Name mit der Uhrzeit, im Clip-Ordner."
+        },
+        "snapshot": {
+          "name": "Schnappschuss",
+          "description": "Speichert zusätzlich das erste Bild als JPEG neben dem Clip."
+        }
+      }
+    },
+    "answer": {
+      "name": "Annehmen",
+      "description": "Nimmt das Klingeln von einem Eingang an.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        }
+      }
+    },
+    "hangup": {
+      "name": "Auflegen",
+      "description": "Legt den Anruf auf, den Home Assistant angenommen oder gestartet hat.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        }
+      }
+    },
+    "speak": {
+      "name": "Sprechen",
+      "description": "Sagt einen Text oder spielt einen Ton am Eingang ab, während eines Klingelns oder des Anrufs, der darauf folgt, über den Assist-Satelliten der Sprechanlage. Die Stimme ist die seiner Pipeline. Startet nie einen Anruf.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "text": {
+          "name": "Text",
+          "description": "Was gesagt werden soll."
+        },
+        "media": {
+          "name": "Ton",
+          "description": "Statt eines Textes: die ID einer Medienquelle oder der Pfad einer Tondatei in einem Medienordner."
+        },
+        "volume": {
+          "name": "Lautstärke",
+          "description": "In Prozent, nur für dieses eine Mal, statt der Entität Sprechlautstärke."
+        }
+      }
+    },
+    "quick_reply": {
+      "name": "Schnellantwort",
+      "description": "Sagt am Eingang eine der Schnellantworten aus den Optionen.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "reply": {
+          "name": "Antwort",
+          "description": "Ihre Nummer, ab 1, oder ihr genauer Text."
+        }
+      }
+    },
+    "ring_action": {
+      "name": "Klingel-Aktion",
+      "description": "Macht eine Sache für ein Klingeln, einmal: für die Knöpfe einer Benachrichtigung. Die ID eines früheren Klingelns oder eine zweite Benutzung bewirkt nichts.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "ring_id": {
+          "name": "Klingel-ID",
+          "description": "Die ring_id des Klingel-Ereignisses."
+        },
+        "action": {
+          "name": "Aktion",
+          "description": "answer, hangup, open_door oder quick_reply."
+        },
+        "reply": {
+          "name": "Antwort",
+          "description": "Für quick_reply: ihre Nummer oder ihr Text."
+        }
+      }
+    },
+    "note_visitor": {
+      "name": "Besucher vermerken",
+      "description": "Hält fest, was eine Automation darüber herausgefunden hat, wer klingelt, für das Transkript und den Anrufbeantworter.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "category": {
+          "name": "Kategorie",
+          "description": "Zum Beispiel Paketzustellung."
+        },
+        "note": {
+          "name": "Notiz",
+          "description": "Alles Weitere."
+        }
+      }
+    },
+    "enroll_voice": {
+      "name": "Stimme anlernen",
+      "description": "Fügt dem lokalen Dienst zur Sprechererkennung eine Stimmprobe einer Person hinzu, die zugestimmt hat.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Wessen Stimme es ist."
+        },
+        "file": {
+          "name": "Datei",
+          "description": "Eine Tondatei in einem Medienordner."
+        },
+        "record_seconds": {
+          "name": "Aufnahme in Sekunden",
+          "description": "Statt einer Datei: so lange aus dem angenommenen Anruf aufnehmen, der gerade läuft."
+        }
+      }
+    },
+    "delete_voices": {
+      "name": "Stimmen löschen",
+      "description": "Löscht einen angelernten Stimmabdruck oder alle.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Leer: alle."
+        }
+      }
+    },
+    "delete_transcripts": {
+      "name": "Transkripte löschen",
+      "description": "Löscht alle gespeicherten Transkripte.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        }
+      }
+    },
+    "clear_history": {
+      "name": "Verlauf löschen",
+      "description": "Vergisst die gespeicherten Anrufe, Türöffnungen, Zeiten und letzten Bilder. Dateien im Clip-Ordner bleiben.",
+      "fields": {
+        "device_id": {
+          "name": "Sprechanlage",
+          "description": "Die Sprechanlage, wenn es mehr als eine gibt."
+        },
+        "entry_id": {
+          "name": "Konfigurationseintrag",
+          "description": "Der Konfigurationseintrag der Sprechanlage, statt des Geräts."
+        }
+      }
+    },
+    "run_timing_experiment": {
+      "name": "Zeitmessungs-Experiment starten",
+      "description": "Startet Live-Ansichten nacheinander, jede aufgebaut wie eine der Varianten, und misst, wann Bild und Ton beginnen. Zum Eingang geht nur Stille, und keine Tür wird angefasst. Schreibt eine JSON-Datei unter comelit_vip/experiments im Konfigurationsordner und löst comelit_vip_experiment_done aus.",
+      "fields": {
+        "variants": {
+          "name": "Varianten",
+          "description": "Eine Liste. Jeder Eintrag ist ein Name (baseline, no_sound, voice_first, video_first, voice_only, ring_like, send_answer, udpm_late, no_nudges, backchannel_late, backchannel_off, noise, panel_capabilities, low_rate, key_frames), Paare key=value oder beides."
+        },
+        "calls_per_variant": {
+          "name": "Anrufe pro Variante",
+          "description": "Varianten mal Anrufe ergibt höchstens 20."
+        },
+        "seconds": {
+          "name": "Sekunden pro Anruf",
+          "description": "Höchstens 45. 12 reichen, um den Beginn des Tons zu sehen."
+        },
+        "gap": {
+          "name": "Zusätzliche Pause",
+          "description": "Sekunden, die zur Pause nach jedem Anruf hinzukommen."
+        },
+        "not_before": {
+          "name": "Nicht vor",
+          "description": "Der Lauf hält an, wenn die Uhrzeit außerhalb dieser Stunden liegt."
+        },
+        "not_after": {
+          "name": "Nicht nach",
+          "description": "Der Lauf hält an, wenn die Uhrzeit außerhalb dieser Stunden liegt."
+        },
+        "allow_noise": {
+          "name": "Das leise Rauschen erlauben",
+          "description": "Aus: eine Variante, die das leise Rauschen zum Eingang sendet, wird abgelehnt."
+        },
+        "wait": {
+          "name": "Auf das Ergebnis warten",
+          "description": "An: die Aktion gibt das Ergebnis zurück, wenn der Lauf zu Ende ist."
+        },
+        "entry_id": {
+          "name": "Sprechanlage",
+          "description": "Nur nötig, wenn es mehr als eine gibt."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Nur nötig, wenn es mehr als eine gibt."
+        }
+      }
+    },
+    "stop_timing_experiment": {
+      "name": "Zeitmessungs-Experiment stoppen",
+      "description": "Beendet den Lauf vor seinem nächsten Anruf und legt den laufenden Anruf auf.",
+      "fields": {
+        "entry_id": {
+          "name": "Sprechanlage",
+          "description": "Nur nötig, wenn es mehr als eine gibt."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Nur nötig, wenn es mehr als eine gibt."
+        }
+      }
     }
   }
 }
