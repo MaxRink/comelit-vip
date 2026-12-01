@@ -38,14 +38,16 @@ fake panel, not yet against a real one.
 | `sensor.*_call` | `idle`, `ringing`, `answered` or `live_view`. Its attribute `recent_calls` holds the last 20 calls. |
 | `sensor.*_last_ring`, `sensor.*_last_missed_call` | When a visitor last rang, and when a call was last missed. |
 | `camera.*_entrance` | One per entrance panel. Shows the last still, or a grey placeholder. Its stream works during a ring, and after **Start live view**. |
-| `switch.*_live_view`, `number.*_live_view_timeout`, `sensor.*_live_view_ends` | Camera on and off outside a ring, its timeout, and when it ends. Needs the option. |
+| `switch.*_live_view`, `number.*_live_view_timeout`, `sensor.*_live_view_ends` | Camera on and off outside a ring, its timeout, and when it ends. The entities always exist. The call is refused, with the reason in words, unless the option **Live view without a ring** is on and the monitor is in Kit mode. |
 | `sensor.*_live_view_possible_again` | Until when the next call of our own is refused: the pause after the last one. |
 | `sensor.*_last_door_release` | When a release was last sent from here, with result, door, path, who and how long; the last 20 as an attribute. Kept across restarts. |
 | `number.*_hold_the_door_open`, `button.*_stop_holding_the_door` | See [Holding the door open](#holding-the-door-open). |
-| `switch.*_debug_capture`, `sensor.*_debug_capture_size` | See [The long debug capture](#the-long-debug-capture). |
-| `button.*_start_live_view` | One per entrance panel. Allows one call to the entrance for the next 20 seconds. Needs the option. |
-| `button.*_update_snapshot` | One per entrance panel. Takes a fresh still. This places a call. Needs the option. |
-| `button.*_grab_video` | Records a 10 second clip and a still. This places a call. Needs the option. |
+| `switch.*_debug_capture`, `sensor.*_debug_capture_size` | See [The long debug capture](#the-long-debug-capture). Both are disabled by default on a new installation. |
+| `sensor.*_last_live_view` | When the last call of our own started. Its attributes are the measured times and figures of that call. Diagnostic. |
+| `sensor.*_live_transcript`, `sensor.*_last_transcript` | See [Live transcript](#live-transcript). |
+| `button.*_start_live_view` | One per entrance panel. Allows one call to the entrance for the next 20 seconds. The button always exists; the press is refused unless the option **Live view without a ring** is on. |
+| `button.*_update_snapshot` | One per entrance panel. Takes a fresh still. This places a call, which is refused unless the option **Live view without a ring** is on. |
+| `button.*_grab_video` | Records a 10 second clip and a still. This places a call, which is refused unless the option **Live view without a ring** is on. |
 | `event.*_video_grabbed` | Fires when a clip was grabbed. Carries its paths. |
 | `event.*_panel_woke` | Fires when the monitor is back on the network after being off it. |
 | `binary_sensor.*_connection` | The link to the monitor. Diagnostic. |
@@ -53,8 +55,14 @@ fake panel, not yet against a real one.
 | `sensor.*_last_connected` | When the link last came up. Diagnostic. |
 | `number.*_speaking_volume` | Volume of everything said at the entrance, 0 to 200 %. |
 | `button.*_reconnect` | Reconnects now. Diagnostic. |
-| `select.*_log_level`, `switch.*_protocol_trace`, `button.*_capture_debug_bundle` | See [Debugging](#debugging). |
+| `select.*_log_level`, `switch.*_protocol_trace`, `button.*_capture_debug_bundle` | See [Debugging](#debugging). All three are disabled by default on a new installation. |
 | `binary_sensor.*_bus_guard` | On while calls to the entrance are refused to spare the shared bus. Diagnostic. |
+
+Five debug entities are created disabled on a new installation: the log
+level select, the protocol trace switch, the debug capture switch, the debug
+capture size sensor and the debug bundle button. Enable them on the device
+page when you need them. An installation that had them before 0.3.6 keeps
+them enabled.
 
 It can also record a clip on each ring. The panel's own stored recordings
 cannot be read over the protocol.
@@ -362,48 +370,60 @@ your access point reports that the monitor joined the Wi-Fi.
 
 ## Options
 
-| Option | Default | Meaning |
-|---|---|---|
-| RTSP port | 8554 | Port the built in relay listens on. |
-| Let other devices reach the stream | off | Bind every interface instead of loopback. |
-| Address for other devices | detected | Host to advertise in `camera.attributes.stream_url`. |
-| Take a picture when somebody rings | off | Capture a still so the camera card shows the last visitor. |
-| Record on ring | off | Save a clip when somebody rings. |
-| Clip length | 15 s | How long that clip runs. |
-| Folder | `comelit_vip` inside Home Assistant's media folder | Where clips are written. Must be a media folder or an allowed path. On Home Assistant OS and in Docker that is `/media/comelit_vip`; in a venv it is `media/comelit_vip` under the configuration directory. |
-| Preview on ring | on | Join a ring from an entrance without answering; keep its first picture. Also replies to the ring at once, which makes a door press quicker. |
-| Preview clip | 5 s | Length of the clip of a ring, 0 to 30. 0: picture only. |
-| Longest conversation of the satellite | 60 s | 10 to 85. |
-| Live transcript of what the visitor says | off | See [Live transcript](#live-transcript). |
-| Tell a voice from noise with the voice detector of Assist | on | Off: the sound level decides where an utterance starts. |
-| Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. |
-| Allow an engine that is not local | off | Without it a cloud engine is refused. |
-| Pause that ends an utterance | 500 ms | 300 to 1500. |
-| Interim text | on | Transcribes a long utterance again every 1.5 s. |
-| Keep transcripts | off | Save the satellite's conversations as text. |
-| Days to keep transcripts | 30 | |
-| Speaker identification service | empty | Experimental. A local address only. |
-| Quick replies | three German sentences | One per line, at most eight. Each becomes a button. A single `-` means none. |
-| Saying something answers the ring | on | Off: replies are refused until the ring was answered. |
-| Volume of spoken text and sounds | 100 % | 10 to 400. Not for the live microphone. |
-| Live view without a ring | off | Allows calls of Home Assistant's own to the entrance. Kit mode only. |
-| Longest call to the entrance | 30 s | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. |
-| Pause after a call of our own | 20 s | The longest the next one is refused. 0 to 120. |
-| Pause once the panel has closed the call | 5 s | The panel closes its side of a call a moment after the hang-up. The next live view waits this long from then, not the whole pause; busy is tried again after 2 s and 4 s. 0: always the whole pause. |
-| Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). |
-| Frame rate to ask for | 16 | 5 to 30. A 6741W sends 15.5 at most and does not honour 5. |
-| Ask for a key frame every | 0 s | 0 leaves it to the panel: one every four seconds. 1 or 2 gives a viewer that joins late its picture sooner. |
-| Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. |
-| Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). |
-| Time between the releases of a hold | 3 s | 1 to 10. |
-| Debug capture (days) | 0 | See [The long debug capture](#the-long-debug-capture). 0 to 14. |
-| Debug capture: largest size on disk | 2048 MB | The oldest hours go first. |
-| Debug bundle: hours of capture to include | 24 | 0 leaves it out. |
-| Seconds of call per minute on the shared bus | 45 | How long the relay's own calls may hold the bus within a minute, 5 to 60. |
-| Monitor mode | automatic | Building or Kit. Automatic infers it from `pm-always-on`. |
-| Keep-awake interval | by mode | Seconds of silence before a `server-info` probe, 10 to 240. Empty: 30 in Kit mode, 240 otherwise. |
-| Wake probe interval | 3 s | How often the monitor's port is tried while the link is down, unless the monitor is in Kit mode. 1 to 30. |
-| Longest wait between reconnect attempts | 30 s | Kit mode. 5 to 600 seconds. |
+The options form is in groups; only **Live view** is open when the form
+opens. The labels below are the ones of the form. The options are stored
+flat, under the key in the last column.
+
+| Group | Option | Default | Meaning | Key |
+|---|---|---|---|---|
+| Live view | Live view without a ring (calls the entrance on the shared bus) | off | Allows calls of Home Assistant's own to the entrance. Kit mode only. | `live_view` |
+| Live view | Longest call to the entrance in seconds | 30 | A live view lasts this long from its start, 10 to 120. The slider `number.*_live_view_timeout` sets it too, also for a live view that is up. One call carries at most the seconds of call per minute below; `sensor.*_live_view_ends` says what was granted and why. | `live_view_seconds` |
+| Live view | Sound in the live view | on | The call of the **Live view** switch opens the sound: you hear the entrance and can talk. Off: picture only. A snapshot and a grabbed video are always silent. | `live_view_sound` |
+| Picture | Picture size to ask for | 320x240 | A 6741W has 320x240 and 640x240; larger gives 640x240. See [video settings](docs/video-settings.md). | `video_size` |
+| Picture | Frame rate to ask for | 16 | 5 to 30. A 6741W sends 15.5 at most and does not honour 5. | `video_fps` |
+| Picture | Rate field of the video request | auto | 0, 512, 1000 or 1024. Auto is 0 for 320x240 and 1000 for larger. | `video_bitrate` |
+| Advanced: picture | Ask for a key frame every | 0 s | 0 leaves it to the panel: one every four seconds. 1 or 2 gives a viewer that joins late its picture sooner. 0 to 10. | `video_key_frame_seconds` |
+| Talking and speech | Quick replies, one per line | three German sentences | At most eight. Each becomes a button. A single `-` means none. | `quick_replies` |
+| Talking and speech | Volume of spoken text and sounds | 100 % | 0 to 200. Not for the live microphone. | `talk_gain` |
+| Talking and speech | Saying something answers the ring | on | Off: replies are refused until the ring was answered. | `speak_auto_answer` |
+| Talking and speech | Longest conversation of the satellite in seconds | 60 | 10 to 85. | `conversation_seconds` |
+| Talking and speech | Live transcript of what the visitor says | off | See [Live transcript](#live-transcript). | `live_transcript` |
+| Talking and speech | Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. | `transcript_stt` |
+| Talking and speech | Allow a speech-to-text engine that is not local | off | Without it a cloud engine is refused. | `transcript_cloud_ok` |
+| Talking and speech | Keep transcripts of the satellite's conversations | off | Save the satellite's conversations as text. | `transcripts` |
+| Talking and speech | Days to keep transcripts | 30 | 1 to 365. | `transcript_days` |
+| Advanced: talking and speech | Pause that ends an utterance | 500 ms | 300 to 1500. | `transcript_vad_ms` |
+| Advanced: talking and speech | Show interim text while somebody is still speaking | on | Transcribes a long utterance again every 1.5 s. | `transcript_interim` |
+| Advanced: talking and speech | Tell a voice from noise with the voice detector of Assist | on | Off: the sound level decides where an utterance starts. | `transcript_voice_detector` |
+| Advanced: talking and speech | Speaker identification service (experimental, local only) | empty | A local address only. | `speaker_id_url` |
+| Door | Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). 0 to 30. | `door_hold_seconds` |
+| Door | Time between the releases of a hold | 3 s | 1 to 10. | `door_hold_interval` |
+| Ring | Preview on ring | on | Join a ring from an entrance without answering; keep its first picture. Also replies to the ring at once, which makes a door press quicker. | `preview_on_ring` |
+| Ring | Preview clip in seconds (0: no clip) | 5 | Length of the clip of a ring, 0 to 30. 0: picture only. | `preview_clip_seconds` |
+| Ring | Take a picture when somebody rings | off | Capture a still after the ring so the camera card shows the last visitor. Places a call; needs **Live view without a ring**. | `snapshot_on_ring` |
+| Ring | Record a clip when someone rings | off | Save a clip after the ring. Places a call; needs **Live view without a ring**. | `record_on_ring` |
+| Ring | Clip length in seconds | 15 | How long that clip runs, 5 to 120. | `record_seconds` |
+| Ring | Folder for clips | `comelit_vip` inside Home Assistant's media folder | Where clips are written. Must be a media folder or an allowed path. On Home Assistant OS and in Docker that is `/media/comelit_vip`; in a venv it is `media/comelit_vip` under the configuration directory. | `record_path` |
+| Recording and troubleshooting | Debug capture (days) | 0 | See [The long debug capture](#the-long-debug-capture). 0 to 14. | `capture_days` |
+| Recording and troubleshooting | Parts the log level applies to (none: all) | none | Narrows the level of `select.*_log_level` to the chosen loggers; the others stay at info. See [Debugging](#debugging). | `log_subsystems` |
+| Advanced: troubleshooting and experiments | Protocol trace switches itself off after | 30 min | 1 to 240. | `trace_minutes` |
+| Advanced: troubleshooting and experiments | Protocol trace also to a file | off | Also writes `comelit_vip/trace-<time>.log` in the configuration folder. | `trace_file` |
+| Advanced: troubleshooting and experiments | Debug capture: largest size on disk | 2048 MB | The oldest hours go first. 50 to 20000. | `capture_max_mb` |
+| Advanced: troubleshooting and experiments | Debug bundle: hours of capture to include | 24 | 0 leaves it out. Up to 168. | `capture_bundle_hours` |
+| Advanced: troubleshooting and experiments | Experiment switches for calls of our own | empty | One line of switches that changes how every call of our own is set up. Empty is the call of 0.3.5. See [the experiment plan](docs/experiment-plan-audio-start.md). | `experiment` |
+| Connection | RTSP port | 8554 | Port the built in relay listens on. | `rtsp_port` |
+| Connection | Let other devices reach the stream | off | Bind every interface instead of loopback. | `expose_stream` |
+| Connection | Address other devices should use (for example for Frigate) | detected | Host to advertise in `camera.attributes.stream_url`. | `rtsp_host` |
+| Connection | Monitor mode (DIP switch S3-1) | automatic | Building or Kit. Automatic infers it from `pm-always-on`. | `monitor_mode` |
+| Advanced: connection and bus | Keep-awake interval in seconds (empty: by mode) | by mode | Seconds of silence before a `server-info` probe, 10 to 240. Empty: 30 in Kit mode, 240 otherwise. | `keepalive_interval` |
+| Advanced: connection and bus | Kit mode: longest wait between reconnect attempts in seconds (empty: 30) | 30 | Kit mode. 5 to 600 seconds. | `reconnect_max` |
+| Advanced: connection and bus | Wake probe interval in seconds | 3 | How often the monitor's port is tried while the link is down, unless the monitor is in Kit mode. 1 to 30. | `probe_interval` |
+| Advanced: connection and bus | Seconds of call per minute on the shared bus | 45 | How long the relay's own calls may hold the bus within a minute, 5 to 60. | `call_budget` |
+| Advanced: connection and bus | Pause after a call of our own | 20 s | The longest the next one is refused. 0 to 120. | `call_cooldown` |
+| Advanced: connection and bus | Pause once the panel has closed the call | 5 s | The panel closes its side of a call a moment after the hang-up. The next live view waits this long from then, not the whole pause; busy is tried again after 2 s and 4 s. 0: always the whole pause. | `call_cooldown_min` |
+
+The log level itself is not in the form. It is set with `select.*_log_level`
+and stored as the option `log_level`.
 
 ## Video
 
@@ -952,6 +972,10 @@ Everything needed to find out what happened is switched from the UI. No YAML.
 | Anything on the wire | **Protocol trace**, repeat the problem, **Capture debug bundle** | the zip |
 
 ### The controls
+
+The log level select, the protocol trace switch, the debug capture switch,
+its size sensor and the debug bundle button are disabled by default on a
+new installation. Enable them on the device page first.
 
 - `select.*_log_level`: warning, info or debug. Info is the default: at info
   every change of state and every reconnect is logged with its cause. The
