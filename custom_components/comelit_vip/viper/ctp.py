@@ -125,6 +125,13 @@ class CtpPacket:
         return self.body[2]
 
 
+def cause_name(cause: int | None) -> str:
+    """Return a release cause in words. Only 0, 8 and 10 were seen; the app's other causes have no known number."""
+    if cause is None:
+        return "no cause given"
+    return _CAUSES.get(cause, f"cause {cause}, meaning not known")
+
+
 def decode_logaddr(raw: bytes) -> str:
     """Decode a 10-byte ViP logical address (latin-1, so any byte round-trips)."""
     if len(raw) != LOGADDR_LEN:

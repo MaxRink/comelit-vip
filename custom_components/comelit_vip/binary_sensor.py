@@ -62,6 +62,10 @@ class ComelitVipConnection(ComelitVipEntity, BinarySensorEntity):
             "closed_by_panel_storm": hub.storm,
             "wakes": hub.wakes,
             "last_connect_seconds": hub.last_connect_seconds,
+            # Connected and registered are one state here: a link that is not registered is dropped and made again.
+            "registration": "registered" if hub.session.registered else "failed" if hub.registration_failures else "none",
+            "registration_failures": hub.registration_failures,
+            "reachable": hub.reachability,
         }
 
 
@@ -97,6 +101,7 @@ class ComelitVipAlwaysOn(ComelitVipEntity, BinarySensorEntity):
             "mode": hub.mode,
             "mode_source": hub.mode_source,
             "sleeps_between_calls": hub.mode == MODE_BUILDING,
+            "reachable": hub.reachability,
             "keepalive_interval": hub.keepalive_interval,
             "probing_while_down": hub.probing,
         }

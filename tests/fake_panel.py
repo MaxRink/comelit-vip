@@ -127,6 +127,7 @@ class FakePanel:
         self.wire: list[str] = []
         # The body of every frame of a call the client placed.
         self.call_bodies: list[bytes] = []
+        self.call_targets: list[str] = []  # whom each call the client placed was for
         self.channels: dict[int, str] = {}
         self.ctpp_handle: int | None = None
         self.registrations = 0
@@ -206,6 +207,7 @@ class FakePanel:
         connection: bytes = b"\x77\x0c",  # a 6741W picks ids with the top bit clear
         source_raw: bytes | None = None,
         call_id: bytes = b"\xaa\xbb\xcc\xdd",
+        origin: str = ENTRANCE,
     ) -> bytes:
         """Push an INVITE and return the connection id used.
 
@@ -213,11 +215,11 @@ class FakePanel:
         """
         body = (
             struct.pack(">H", OP_INVITE)
-            + encode_logaddr(ENTRANCE)
+            + encode_logaddr(origin)
             + encode_logaddr(OUR_ADDRESS)
             + b"\x01\x20"
             + call_id
-            + encode_logaddr(ENTRANCE)
+            + encode_logaddr(origin)
             + tag
         )
         self.ring_connection = connection
@@ -506,6 +508,7 @@ class FakePanel:
         )
         if packet.opcode == OP_INVITE:
             self.calls += 1
+            self.call_targets.append(packet.destination)
             if self.refuse_call_cause is not None:
                 await self._send_ctp(answer, b"", 0)
                 await self._send_ctp(answer, struct.pack(">HB", OP_RELEASE, self.refuse_call_cause), FLAG_DATA)

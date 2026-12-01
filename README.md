@@ -26,7 +26,7 @@ Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
 [0.3.0](docs/upgrade-0.3.0.md), [0.3.1](docs/upgrade-0.3.1.md),
 [0.3.2](docs/upgrade-0.3.2.md), [0.3.3](docs/upgrade-0.3.3.md),
 [0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md),
-[0.3.7](docs/upgrade-0.3.7.md). There is no
+[0.3.7](docs/upgrade-0.3.7.md), [0.3.8](docs/upgrade-0.3.8.md). There is no
 note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11.
 
 The additions are tested against a fake panel. On real hardware one
@@ -43,7 +43,7 @@ combination was tried: a 6741W in Kit mode. See [Hardware](#hardware).
 | `switch.*_responder_mode` | Lets the satellite answer a ring for a conversation. Off by default. |
 | `button.*` (quick replies) | One per quick reply, named after its text, so its entity id comes from the text. Says it at the entrance during a ring or call. |
 | `button.*_hang_up` | Hangs up the call Home Assistant answered or placed. |
-| `event.*_doorbell` | `ring` for a visitor at an entrance panel, `floor_call` for the bell at your flat door, `internal_call` for any other call. Then `answered` if Home Assistant took it. At the end `missed_call` or `answered_elsewhere` if it did not, and always `call_ended`. Also on the bus as `comelit_vip_event`. |
+| `event.*_doorbell` | `ring` for a visitor at an entrance panel, `floor_call` for the bell at your flat door, `switchboard_call` for the porter's switchboard (an address of the switchboard address book), `internal_call` for any other call. Then `answered` if Home Assistant took it. At the end `missed_call` or `answered_elsewhere` if it did not, and always `call_ended`. Also on the bus as `comelit_vip_event`. |
 | `sensor.*_call` | `idle`, `ringing`, `answered` or `live_view`. Its attribute `recent_calls` holds the last 20 calls. |
 | `sensor.*_last_ring`, `sensor.*_last_missed_call` | When a visitor last rang, and when a call was last missed. |
 | `camera.*_entrance` | One per entrance panel. Shows the last still, or a grey placeholder. Its stream works during a ring, and after **Start live view**. |
@@ -59,6 +59,8 @@ combination was tried: a 6741W in Kit mode. See [Hardware](#hardware).
 | `button.*_grab_video` | Records a 10 second clip and a still. This places a call, which is refused unless the option **Live view without a ring** is on. |
 | `event.*_video_grabbed` | Fires when a clip was grabbed. Carries its paths. |
 | `event.*_panel_woke` | Fires when the monitor is back on the network after being off it. |
+| `event.*_panel_message` | From 0.3.8. Fires when the panel sends a message that belongs to no call: `door_status`, `fire_alert`, `virtual_input`, `open_door_request`, `output_set`, `capture`, `other_message`. The bodies are not decoded, nobody has recorded one yet: the event carries the opcode, the two addresses and the body in hex. Also on the bus as `comelit_vip_event`. |
+| `select.*_entrance` | From 0.3.8, only with more than one entrance: the entrance the live view and a call of our own go to. Without a choice it is the first, as before. |
 | `binary_sensor.*_connection` | The link to the monitor. Diagnostic. |
 | `binary_sensor.*_power_management_always_on` | The monitor's `pm-always-on` flag. Off means it sleeps between calls. Diagnostic. |
 | `sensor.*_last_connected` | When the link last came up. Diagnostic. |

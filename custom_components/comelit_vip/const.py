@@ -169,10 +169,12 @@ EVENT_ANSWERED_ELSEWHERE: Final = "answered_elsewhere"  # another station took t
 EVENT_MISSED_CALL: Final = "missed_call"  # the call ended and nobody here answered
 # A door or actuator command went out, or failed. On the bus only.
 EVENT_DOOR_RELEASED: Final = "door_released"
+EVENT_SWITCHBOARD_CALL: Final = "switchboard_call"  # the porter's switchboard, user code *240
 EVENT_TYPES: Final = [
     EVENT_RING,
     EVENT_FLOOR_CALL,
     EVENT_INTERNAL_CALL,
+    EVENT_SWITCHBOARD_CALL,
     EVENT_ANSWERED,
     EVENT_ANSWERED_ELSEWHERE,
     EVENT_MISSED_CALL,
@@ -186,6 +188,22 @@ CALL_LIVE_VIEW: Final = "live_view"
 CALL_STATES: Final = [CALL_IDLE, CALL_RINGING, CALL_ANSWERED, CALL_LIVE_VIEW]
 
 BUS_EVENT: Final = f"{DOMAIN}_event"
+# Messages of the panel outside a call, by opcode. No layout of their bodies is known: an event carries the hex.
+PANEL_MESSAGES: Final = {
+    0x0035: "door_status",
+    0x0086: "fire_alert",
+    0x0087: "virtual_input",
+    0x002D: "open_door_request",
+    0x0020: "output_set",
+    0x0050: "capture",
+    0x0051: "capture",
+    0x0052: "capture",
+}
+EVENT_PANEL_MESSAGE_OTHER: Final = "other_message"
+PANEL_MESSAGE_TYPES: Final = [*dict.fromkeys(PANEL_MESSAGES.values()), EVENT_PANEL_MESSAGE_OTHER]
+# The entrance that self activation and the live view address when there are several. Empty: the first.
+CONF_ENTRANCE: Final = "entrance"
+SERVICE_REPORT_CAPABILITY: Final = "report_capability"
 
 # First waits between reconnect attempts. Later ones double, up to the
 # configured cap (CONF_RECONNECT_MAX), which also limits these.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import math
 import secrets
@@ -55,11 +56,13 @@ from .const import (
     EVENT_FLOOR_CALL,
     EVENT_INTERNAL_CALL,
     EVENT_MISSED_CALL,
+    EVENT_PANEL_MESSAGE_OTHER,
     EVENT_PANEL_WOKE,
     EVENT_RING,
     EVENT_RING_PREVIEW,
     EVENT_SPEAKER,
     EVENT_SPOKEN,
+    EVENT_SWITCHBOARD_CALL,
     EVENT_TRANSCRIPT,
     EVENT_VIDEO_GRABBED,
     GRAB_INTERVAL,
@@ -79,6 +82,7 @@ from .const import (
     ON_DEMAND_CONNECT,
     ON_DEMAND_CONNECT_BUILDING,
     ON_DEMAND_RETRY_GAP,
+    PANEL_MESSAGES,
     PROBE_INTERVAL,
     RECONNECT_BACKOFF,
     REGISTRATION_REFRESH,
@@ -94,13 +98,48 @@ from .const import (
 from .experiment import VERSION, ExperimentRun, list_runs
 from .viper import DeviceInfo, PanelConfig, RingEvent, VideoCall, ViperSession, async_discover
 from .viper.call import TALK_SWITCHES
-from .viper.ctp import CAUSE_ANSWERED_ELSEWHERE, CAUSE_BUSY, TAG_ENTRANCE, TAG_FLOOR_CALL
+from .viper.ctp import (
+    CAUSE_ANSWERED_ELSEWHERE,
+    CAUSE_BUSY,
+    OP_CAPABILITIES,
+    OP_INVITE,
+    OP_MEDIA_OFFER,
+    OP_MEDIA_REQUEST,
+    OP_REGISTER,
+    OP_REGISTER_RESPONSE,
+    OP_RELEASE,
+    OP_SETUP_ACK,
+    OP_VOICE_STATUS,
+    OPCODE_NAMES,
+    TAG_ENTRANCE,
+    TAG_FLOOR_CALL,
+    CtpPacket,
+    cause_name,
+)
+from .viper.discovery import MODEL_NAMES, TESTED_MODELS
 from .viper.models import Actuator, Door, find_pm_always_on
 from .viper.rtsp import DEFAULT_HOST, EXPOSED_HOST, RelayClosedError, RtspRelay
 from .viper.session import CtpConnection, ViperAuthError, ViperError, ViperPeerClosedError, ViperRefusedError
 from .viper.tasks import end_task
 
 _LOGGER = logging.getLogger(__name__)
+# What belongs to a call or to the registration. Outside of one it is a late frame, not a message of the panel.
+CALL_CONTROL = frozenset(
+    {
+        OP_INVITE,
+        OP_CAPABILITIES,
+        0x0007,
+        0x000A,
+        OP_SETUP_ACK,
+        OP_RELEASE,
+        OP_MEDIA_REQUEST,
+        OP_MEDIA_OFFER,
+        OP_REGISTER,
+        OP_REGISTER_RESPONSE,
+        0x0044,
+        OP_VOICE_STATUS,
+    }
+)
 _LINK, _CALL, _DOOR, _MEDIA = (debug.logger(name) for name in ("link", "call", "door", "media"))
 _SATELLITE, _SPEAKER = debug.logger("satellite"), debug.logger("speaker_id")
 
@@ -208,6 +247,10 @@ class ComelitVipHub:
         self.mode_option: str = MODE_AUTO
         self.pm_always_on: bool | None = None
         self.server_info: dict | None = None
+        self.entrance_option = ""  # with several entrances: the one a live view calls when none is named
+        self.panel_messages: dict[str, int] = {}  # messages of the panel outside a call, counted by kind
+        self.registration_failures = 0
+        self._model_checked = False
         # Keep-awake and recovery. None takes the default of the mode.
         self.keepalive_option: float | None = None
         self.probe_interval: float = PROBE_INTERVAL
@@ -456,6 +499,42 @@ class ComelitVipHub:
         return MODE_KIT if self.pm_always_on else MODE_BUILDING
 
     @property
+    def entrance(self) -> str | None:
+        """Return the entrance a call of our own goes to when none is named: the chosen one, else the first."""
+        config = self.config
+        if config is None:
+            return None
+        return self.entrance_option if config.is_entrance(self.entrance_option) else config.entrance
+
+    @property
+    def reachability(self) -> str:
+        """Return when the monitor can be reached: always in Kit mode, around calls in Building mode."""
+        return {MODE_KIT: "always", MODE_BUILDING: "around calls"}.get(self.mode, "unknown")
+
+    @property
+    def model_id(self) -> str | None:
+        """Return the model id the panel reports, from discovery or from ``server-info``."""
+        if self.device is not None and self.device.model_id:
+            return self.device.model_id
+        info = self.server_info or {}
+        found = info.get("model") or info.get("model-id") or info.get("model_id")
+        return str(found) if found else None
+
+    def _check_model(self) -> None:
+        """Say once, in one line, when the panel is a model this integration was never run against."""
+        model = self.model_id
+        if self._model_checked or model is None:
+            return
+        self._model_checked = True
+        if model not in TESTED_MODELS:
+            _LINK.warning(
+                "the panel reports model %s (%s), which this integration was never tested on; "
+                "see docs/hardware-matrix.md and the action comelit_vip.report_capability",
+                model,
+                MODEL_NAMES.get(model, "not in the model list"),
+            )
+
+    @property
     def mode_source(self) -> str:
         """Return where the mode comes from."""
         if self.mode_option != MODE_AUTO:
@@ -582,6 +661,7 @@ class ComelitVipHub:
         """
         loop = asyncio.get_running_loop()
         self.session.on_ring = self._on_ring
+        self.session.on_out_of_call = self._on_out_of_call
         self.session.on_call_end = self._on_call_end
         self.session.on_disconnect = self._on_disconnect
         self.session.on_late_frame = self._on_late_frame
@@ -620,6 +700,7 @@ class ComelitVipHub:
             with contextlib.suppress(ViperError, OSError):
                 self.server_info = await self.session.server_info()
         self.pm_always_on = find_pm_always_on(self.config.raw) if self.config else None
+        self._check_model()
         self._remember()
         self.local_ip = self.session.local_address
         self._connected_at = loop.time()
@@ -899,6 +980,7 @@ class ComelitVipHub:
         age = self.session.registration_age
         if age is None:
             _LINK.warning("connected to %s but not registered; reconnecting", self.host)
+            self.registration_failures += 1
             await self._drop_connection()
             return False
         if age < REGISTRATION_REFRESH:
@@ -907,6 +989,7 @@ class ComelitVipHub:
             await self.session.refresh_registration()
         except (ViperError, OSError) as err:
             _LINK.warning("could not renew the registration with %s (%s); reconnecting", self.host, err)
+            self.registration_failures += 1
             await self._drop_connection()
             return False
         _LINK.debug("renewed the registration with %s after %.0fs", self.host, age)
@@ -990,7 +1073,13 @@ class ComelitVipHub:
         # Assistant was there to hear it.
         late = self._woke and self.hass.loop.time() - self._woke_at < LATE_RING_WINDOW
         data = {
-            "type": EVENT_RING if entrance else EVENT_FLOOR_CALL if event.tag == TAG_FLOOR_CALL else EVENT_INTERNAL_CALL,
+            "type": EVENT_RING
+            if entrance
+            else EVENT_FLOOR_CALL
+            if event.tag == TAG_FLOOR_CALL
+            else EVENT_SWITCHBOARD_CALL
+            if self._is_switchboard_call(event)
+            else EVENT_INTERNAL_CALL,
             "caller": event.caller,
             "callee": event.callee,
             "origin": event.origin,
@@ -1071,6 +1160,45 @@ class ComelitVipHub:
         _CALL.debug("call with an unknown kind tag %r; falling back to the address book", event.tag)
         return self.config is not None and self.config.is_entrance(event.origin)
 
+    def _is_switchboard_call(self, event: RingEvent) -> bool:
+        """Return whether the porter's switchboard is calling: its address is in the switchboard address book.
+
+        Whether such a call carries a tag of its own is not known; none was
+        seen. So the address book decides, and a call from no entrance has its
+        origin in the log, for the day somebody has a porter.
+        """
+        config = self.config
+        if config is not None and (config.is_switchboard(event.origin) or config.is_switchboard(event.caller)):
+            return True
+        _CALL.info(
+            "a call that is not from an entrance: origin %s, carried by %s, kind %r", event.origin, event.caller, event.tag
+        )
+        return False
+
+    @callback
+    def _on_out_of_call(self, packet: CtpPacket) -> None:
+        """Pass on a message of the panel that belongs to no call: door status, fire alert, another unit's commands.
+
+        No layout of these bodies is known, so the event carries the hex and
+        the two addresses, and nothing is decided from it here.
+        """
+        if packet.opcode in CALL_CONTROL:
+            return  # a late frame of a call that is gone, not a message of its own; counted under unsolicited
+        kind = PANEL_MESSAGES.get(packet.opcode, EVENT_PANEL_MESSAGE_OTHER)
+        self.panel_messages[kind] = self.panel_messages.get(kind, 0) + 1
+        _CALL.info("message of the panel outside a call: %s (opcode %#06x) from %s", kind, packet.opcode, packet.source)
+        self._fire(
+            {
+                "type": kind,
+                "opcode": f"{packet.opcode:#06x}",
+                "name": OPCODE_NAMES.get(packet.opcode, "unknown"),
+                "source": packet.source,
+                "destination": packet.destination,
+                "for_us": packet.destination == self.session.source,
+                "body": packet.body[:64].hex(),
+            }
+        )
+
     @callback
     def _on_call_end(self, event: RingEvent, cause: int | None) -> None:
         """Report the end of a call, and whether anybody here answered it."""
@@ -1115,7 +1243,15 @@ class ComelitVipHub:
         self._save_history()
         if self.transcript.call_id and self.transcript.call_id == call.get("ring_id"):
             self._spawn(self.transcript.finish(), "comelit_vip.transcript_end")
-        data = {"type": EVENT_CALL_ENDED, **base, "answered": answered, "duration": duration}
+        outcome = "answered" if answered else "answered_elsewhere" if cause == CAUSE_ANSWERED_ELSEWHERE else "missed"
+        data = {
+            "type": EVENT_CALL_ENDED,
+            **base,
+            "answered": answered,
+            "duration": duration,
+            "outcome": outcome,
+            "reason": cause_name(cause),
+        }
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
         if self._timeline is not None and self._timeline.kind == "ring":
@@ -1154,7 +1290,7 @@ class ComelitVipHub:
         the bus nothing: the ring holds it. It ends with the ring.
         """
         await asyncio.sleep(RING_SNAPSHOT_DELAY)
-        target = event.origin if self.config is None or self.config.is_entrance(event.origin) else self.config.entrance
+        target = event.origin if self.config is None or self.config.is_entrance(event.origin) else self.entrance
         if target is None or self._ring_for(target) is None or self.relay is None:
             return
         url = self.stream_url("127.0.0.1", target)
@@ -1580,6 +1716,76 @@ class ComelitVipHub:
             "experiment_running": run.run_id if run is not None else None,
             "last_experiment": self.last_experiment,
         }
+
+    def capability_report(self) -> dict:
+        """Return what this panel showed of itself, for the hardware matrix. No address of the installation, no token.
+
+        Nothing is sent for it: it reads the registration, the configuration
+        and the last call. A media offer names an address of the panel's own
+        network; it is kept, as the thing the report is for.
+        """
+        call, device, info = self.last_call, self.device, self.server_info or {}
+        config = self.config
+        video = call.video_report() if call is not None else {}
+        report = {
+            "integration_version": VERSION,
+            "made": datetime.now(UTC).isoformat(timespec="seconds"),
+            "model_id": self.model_id,
+            "model": MODEL_NAMES.get(self.model_id or "", "not in the model list"),
+            "tested_model": self.model_id in TESTED_MODELS,
+            "firmware": device.firmware if device is not None else None,
+            # What the panel lists as its capabilities, by name only.
+            "server_info_keys": sorted(str(key) for key in info),
+            "server_info_capabilities": {
+                str(key): value
+                for key, value in info.items()
+                if "capab" in str(key).lower() and isinstance(value, list | str | int)
+            },
+            "mode": {"mode": self.mode, "source": self.mode_source, "pm_always_on": self.pm_always_on},
+            "registration": {
+                "registered": self.session.registered,
+                "refreshes": self.session.refreshes,
+                "renewals_by_the_panel": self.session.renewals,
+                "failures": self.registration_failures,
+            },
+            "address_books": None
+            if config is None
+            else {
+                "entrances": len(config.entrances),
+                "doors": len(config.doors),
+                "actuators": len(config.actuators),
+                "switchboards": len(config.switchboards),
+            },
+            "messages_outside_a_call": dict(self.panel_messages),
+            "unsolicited": dict(self.session.unsolicited_counts),
+            "last_call": None,
+        }
+        if call is not None:
+            report["last_call"] = {
+                "kind": "ring" if call.inbound is not None else "call of our own",
+                "sound": call.voice,
+                "capabilities_sent": call.capabilities_sent.hex(),
+                "capabilities_received": call.capabilities_received.hex(),
+                "media_offers": [{key: offer[key] for key in ("medium", "address", "port")} for offer in call.media_offers],
+                "panel_named_a_channel_for_our_sound": call.tx_handle is not None,
+                "panel_voice_status": call.panel_voice,
+                "audio_frames": call.audio_frames,
+                "video_frames": call.frames,
+                "video": {
+                    key: video.get(key)
+                    for key in ("width", "height", "profile", "level", "fps", "kbps", "requested", "granted_as_requested")
+                },
+                "release_cause": call.release_cause,
+            }
+        return report
+
+    async def async_report_capability(self) -> dict:
+        """Write the capability report as JSON and as a short text next to it. Returns the report and the paths."""
+        report = self.capability_report()
+        folder = Path(self.hass.config.path(DOMAIN)) / "reports"
+        stem = f"capability-{datetime.now(UTC):%Y%m%d-%H%M%S}"
+        files = await self.hass.async_add_executor_job(_write_capability, folder, stem, report)
+        return {**report, "files": files}
 
     async def experiments_report(self) -> dict:
         """Return the run in progress and the last ones on disk, for the diagnostics."""
@@ -2221,7 +2427,7 @@ class ComelitVipHub:
         ring = self.speakable_ring()
         if ring is None:
             return await self._say_live(alaw, by, text)
-        target = ring.event.origin if self.config.is_entrance(ring.event.origin) else self.config.entrance
+        target = ring.event.origin if self.config.is_entrance(ring.event.origin) else self.entrance
         async with self._speak_lock:
             if ring.ended.is_set():
                 raise ViperError("the call ended before anything could be said")
@@ -2537,8 +2743,12 @@ class ComelitVipHub:
             raise ViperError(
                 "calls to the entrance without a ring are switched off; turn on 'Live view without a ring' in the options"
             )
-        if self.mode == MODE_BUILDING:
-            raise ViperError("a monitor in Building mode cannot call the entrance by itself; that needs Kit mode")
+        if self.mode_option == MODE_BUILDING:
+            # Only when the options say so. A mode inferred from pm-always-on is a guess: then the panel is asked.
+            raise ViperError(
+                "the options say the monitor is in Building mode (S3-1 OFF), where it cannot call the entrance "
+                "by itself; that needs Kit mode (S3-1 ON)"
+            )
         if self.session.calls_active:
             raise ViperError("a call is in progress; the entrance is not called while it lasts")
         left = math.ceil(self._cooldown_until - asyncio.get_running_loop().time())
@@ -2563,7 +2773,7 @@ class ComelitVipHub:
         self._check_self_activation()
         if self.config is None:
             raise ViperError("the configuration has not been read yet")
-        target = target or self.config.entrance
+        target = target or self.entrance
         if target is None or not self.config.is_entrance(target):
             raise ViperError(f"{target} is not an entrance panel in the configuration")
         self._armed_until = asyncio.get_running_loop().time() + LIVE_VIEW_ARM_WINDOW
@@ -2600,6 +2810,11 @@ class ComelitVipHub:
                 self._live_hold = False
                 self.relay.holds -= 1
             self._armed_until = 0.0
+            if isinstance(err, ViperRefusedError) and self.mode == MODE_BUILDING:
+                raise ViperError(
+                    f"{err}: {cause_name(err.cause)}. The panel reports pm-always-on off, which is taken as Building "
+                    "mode (S3-1 OFF); a monitor in Building mode cannot call the entrance by itself"
+                ) from err
             raise err if isinstance(err, ViperError) else ViperError(str(err)) from err
 
     async def async_live_view_off(self) -> None:
@@ -2856,7 +3071,7 @@ class ComelitVipHub:
         """
         if self.config is None:
             raise ViperError("the configuration has not been read yet")
-        target = target or self.config.entrance
+        target = target or self.entrance
         if target is None:
             raise ViperError("the configuration names no entrance panel")
         busy = self.relay.serving if self.relay is not None else None
@@ -3113,6 +3328,40 @@ def _size(path: Path) -> int:
         return path.stat().st_size
     except OSError:
         return 0
+
+
+def _write_capability(folder: Path, stem: str, report: dict) -> list[str]:
+    """Write the report and its summary. Blocking."""
+    folder.mkdir(parents=True, exist_ok=True)
+    call = report["last_call"] or {}
+    offers = call.get("media_offers")
+    lines = [
+        f"# Capability report, comelit_vip {report['integration_version']}",
+        "",
+        f"- Model: `{report['model_id']}` ({report['model']}), firmware `{report['firmware']}`",
+        f"- Mode: {report['mode']['mode']} ({report['mode']['source']}), pm-always-on: {report['mode']['pm_always_on']}",
+        f"- Registered: {report['registration']['registered']}, renewals by the panel: "
+        f"{report['registration']['renewals_by_the_panel']}",
+        f"- Address books: {report['address_books']}",
+        f"- Messages outside a call: {report['messages_outside_a_call'] or 'none'}",
+    ]
+    if call:
+        video = call["video"]
+        lines += [
+            f"- Last call: {call['kind']}, sound {call['sound']}",
+            f"- Capabilities (0x0003): sent `{call['capabilities_sent']}`, received `{call['capabilities_received']}`",
+            f"- Media offer (0x0012): {offers or 'none arrived'}",
+            f"- The panel named a channel for our sound: {call['panel_named_a_channel_for_our_sound']}",
+            f"- Video: {video.get('width')}x{video.get('height')}, {video.get('fps')} fps, {video.get('kbps')} kbit/s, "
+            f"asked for {video.get('requested')}",
+            f"- Sound frames: {call['audio_frames']}, video frames: {call['video_frames']}",
+        ]
+    else:
+        lines.append("- No call since the start: place a live view or take a ring, then make the report again.")
+    paths = [folder / f"{stem}.json", folder / f"{stem}.md"]
+    paths[0].write_text(json.dumps(report, indent=1, default=str, ensure_ascii=False), encoding="utf-8")
+    paths[1].write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return [str(path) for path in paths]
 
 
 def _write_transcript(folder: Path, record: dict, text: str, keep_days: int) -> tuple[str, str]:

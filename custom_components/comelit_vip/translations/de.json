@@ -245,7 +245,8 @@
               "floor_call": "Etagenruf",
               "answered": "Angenommen",
               "answered_elsewhere": "Woanders angenommen",
-              "missed_call": "Verpasster Ruf"
+              "missed_call": "Verpasster Ruf",
+              "switchboard_call": "Ruf der Pförtnerzentrale"
             }
           }
         },
@@ -267,6 +268,22 @@
           "event_type": {
             "state": {
               "panel_woke": "Panel aufgewacht"
+            }
+          }
+        }
+      },
+      "panel_message": {
+        "name": "Meldung der Anlage",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "door_status": "Türstatus",
+              "fire_alert": "Feueralarm",
+              "virtual_input": "Virtueller Eingang",
+              "open_door_request": "Türöffnung durch ein anderes Gerät",
+              "output_set": "Ausgang geschaltet",
+              "capture": "Gespeicherte Nachricht",
+              "other_message": "Andere Meldung"
             }
           }
         }
@@ -382,6 +399,9 @@
           "info": "Info",
           "debug": "Debug"
         }
+      },
+      "entrance": {
+        "name": "Eingang"
       }
     },
     "number": {
@@ -400,8 +420,8 @@
     "monitor_mode": {
       "options": {
         "auto": "Automatisch",
-        "building": "Building mode",
-        "kit": "Kit mode"
+        "building": "Building mode (S3-1 OFF)",
+        "kit": "Kit mode (S3-1 ON)"
       }
     }
   },
@@ -678,6 +698,20 @@
     "stop_timing_experiment": {
       "name": "Zeitmessungs-Experiment stoppen",
       "description": "Beendet den Lauf vor seinem nächsten Anruf und legt den laufenden Anruf auf.",
+      "fields": {
+        "entry_id": {
+          "name": "Sprechanlage",
+          "description": "Nur nötig, wenn es mehr als eine gibt."
+        },
+        "device_id": {
+          "name": "Gerät",
+          "description": "Nur nötig, wenn es mehr als eine gibt."
+        }
+      }
+    },
+    "report_capability": {
+      "name": "Fähigkeiten der Anlage berichten",
+      "description": "Schreibt, was diese Anlage von sich gezeigt hat (Modell, Firmware, Fähigkeits-Bytes, Medienangebot, gewährtes Video, Modus), als JSON und als kurzen Text nach comelit_vip/reports, für die Hardware-Matrix. Sendet nichts an die Anlage. Kein Token und keine Adresse der Installation ist enthalten.",
       "fields": {
         "entry_id": {
           "name": "Sprechanlage",

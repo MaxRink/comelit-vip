@@ -7,7 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ComelitVipEntry
-from .const import EVENT_PANEL_WOKE, EVENT_TYPES, EVENT_VIDEO_GRABBED
+from .const import EVENT_PANEL_WOKE, EVENT_TYPES, EVENT_VIDEO_GRABBED, PANEL_MESSAGE_TYPES
 from .entity import ComelitVipEntity
 from .hub import ComelitVipHub
 
@@ -19,7 +19,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the doorbell event entity."""
     hub = entry.runtime_data
-    entities: list[EventEntity] = [ComelitVipDoorbell(hub), ComelitVipPanelWoke(hub)]
+    entities: list[EventEntity] = [ComelitVipDoorbell(hub), ComelitVipPanelWoke(hub), ComelitVipPanelMessage(hub)]
     if hub.relay is not None:
         entities.append(ComelitVipVideoGrabbed(hub))
     async_add_entities(entities)
@@ -92,4 +92,27 @@ class ComelitVipPanelWoke(ComelitVipEntity, EventEntity):
         if kind != "event" or data.get("type") != EVENT_PANEL_WOKE:
             return
         self._trigger_event(EVENT_PANEL_WOKE, {k: v for k, v in data.items() if k != "type"})
+        self.async_write_ha_state()
+
+
+class ComelitVipPanelMessage(ComelitVipEntity, EventEntity):
+    """Fires when the panel sends a message that belongs to no call: door status, fire alert, a virtual input.
+
+    The bodies of these messages are not decoded: nobody has recorded one
+    yet. The event carries the opcode, the two addresses and the body in hex.
+    """
+
+    _attr_event_types = PANEL_MESSAGE_TYPES
+    _attr_translation_key = "panel_message"
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "panel_message")
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind == "connection":
+            self.async_write_ha_state()
+        if kind != "event" or data.get("type") not in PANEL_MESSAGE_TYPES:
+            return
+        self._trigger_event(data["type"], {k: v for k, v in data.items() if k != "type"})
         self.async_write_ha_state()

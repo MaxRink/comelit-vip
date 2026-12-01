@@ -245,7 +245,8 @@
               "floor_call": "Chiamata dal pianerottolo",
               "answered": "Risposta",
               "answered_elsewhere": "Risposta da un altro posto",
-              "missed_call": "Chiamata persa"
+              "missed_call": "Chiamata persa",
+              "switchboard_call": "Chiamata dal centralino"
             }
           }
         },
@@ -267,6 +268,22 @@
           "event_type": {
             "state": {
               "panel_woke": "Monitor risvegliato"
+            }
+          }
+        }
+      },
+      "panel_message": {
+        "name": "Messaggio del citofono",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "door_status": "Stato porta",
+              "fire_alert": "Allarme incendio",
+              "virtual_input": "Ingresso virtuale",
+              "open_door_request": "Apertura porta da un'altra unità",
+              "output_set": "Uscita comandata",
+              "capture": "Messaggio memorizzato",
+              "other_message": "Altro messaggio"
             }
           }
         }
@@ -382,6 +399,9 @@
           "info": "Info",
           "debug": "Debug"
         }
+      },
+      "entrance": {
+        "name": "Ingresso"
       }
     },
     "number": {
@@ -400,8 +420,8 @@
     "monitor_mode": {
       "options": {
         "auto": "Automatica",
-        "building": "Modalità Building",
-        "kit": "Modalità Kit"
+        "building": "Modalità Building (S3-1 OFF)",
+        "kit": "Modalità Kit (S3-1 ON)"
       }
     }
   },
@@ -678,6 +698,20 @@
     "stop_timing_experiment": {
       "name": "Ferma l'esperimento sui tempi",
       "description": "Termina l'esecuzione prima della sua prossima chiamata e chiude la chiamata in corso.",
+      "fields": {
+        "entry_id": {
+          "name": "Citofono",
+          "description": "Serve solo se ce n'è più di uno."
+        },
+        "device_id": {
+          "name": "Dispositivo",
+          "description": "Serve solo se ce n'è più di uno."
+        }
+      }
+    },
+    "report_capability": {
+      "name": "Rapporto sulle capacità del citofono",
+      "description": "Scrive ciò che questo citofono ha mostrato di sé (modello, firmware, byte di capacità, offerta media, video concesso, modalità) come JSON e come breve testo in comelit_vip/reports, per la matrice hardware. Non invia nulla al citofono. Non contiene token né indirizzi dell'impianto.",
       "fields": {
         "entry_id": {
           "name": "Citofono",
