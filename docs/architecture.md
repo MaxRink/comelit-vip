@@ -1,5 +1,7 @@
 # Architecture
 
+Version 0.3.7, 2026-12-01. Describes the integration as of 0.3.6.
+
 How the integration behaves, as diagrams drawn from the code. When a flow
 changes, its diagram changes in the same pull request. CI renders every
 diagram, so a broken one fails the build.
@@ -14,6 +16,25 @@ Names in the diagrams are the names in the code. The files:
 | `hub.py` | the link supervisor, door presses, previews, calls of our own, speaking |
 | `assist_satellite.py` | the entrance as an Assist satellite, conversations |
 | `speaker_id.py`, `debug.py` | speaker identification, logs and the trace |
+| `transcript.py` | the live transcript: utterances cut from the entrance's sound and sent to speech-to-text |
+| `speech.py` | text-to-speech sound converted to G.711 A-law while it arrives |
+| `capture.py` | the long debug capture on disk, and the frames of one call as a timeline |
+| `experiment.py` | timing experiments: live views placed one after another, each a variant, and measured |
+| `config_flow.py`, `const.py` | setup, the options form and its groups, constants |
+| `diagnostics.py` | the diagnostics download |
+| `__init__.py` | setup of the entry, the actions, the migration of the entry |
+| `entity.py`, `button.py`, `switch.py`, `sensor.py`, `binary_sensor.py`, `number.py`, `select.py`, `event.py`, `camera.py`, `placeholder.py` | the entities |
+| `viper/ctp.py` | the CTP packet, opcodes, release causes, body builders and parsers |
+| `viper/frames.py` | the frame on the TCP stream and the channel management |
+| `viper/wire.py` | frames put in words for the trace, without secrets |
+| `viper/rtp.py`, `viper/h264.py` | RTP parsing, and the gate that passes on only video that decodes |
+| `viper/discovery.py` | UDP discovery on port 24199 and the model names |
+| `viper/web.py` | reading the app user tokens from the panel's web interface at setup |
+| `viper/models.py`, `viper/errors.py`, `viper/tasks.py` | data models, the base error, task helpers |
+
+The opcodes, body layouts and release causes are in the
+[protocol reference](protocol.md); the models in the
+[hardware matrix](hardware-matrix.md).
 
 Loggers, all under `custom_components.comelit_vip`: `link`, `call`, `door`,
 `media`, `rtsp`, `bus_guard`, `satellite`, `speaker_id`, `viper.wire`. Each

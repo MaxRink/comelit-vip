@@ -1,5 +1,7 @@
 # Feature matrix
 
+Version 0.3.7, 2026-12-01. Describes the integration as of 0.3.6.
+
 What a Comelit 6741W (model id `MSVF`, firmware 2.1.3, Simplebus2) can do over
 the ViP protocol on TCP 64100, and what this integration does with it.
 

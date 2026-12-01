@@ -1,5 +1,7 @@
 # Two-way talk with go2rtc and WebRTC
 
+Version 0.3.7, 2026-12-01. Describes the integration as of 0.3.6.
+
 How to see a visitor, hear them and talk back from the Home Assistant app.
 
 Status: the relay side is tested against the project's fake panel and with an
