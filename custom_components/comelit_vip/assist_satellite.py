@@ -255,7 +255,7 @@ class ComelitVipSatellite(ComelitVipEntity, AssistSatelliteEntity):
         self.turns.append({"at": self.hub.now().isoformat(), "who": who, "text": text})
 
     def _on_audio(self, alaw: bytes) -> None:
-        pcm = self._upsample(alaw, filtered=self.hub.experiment.get("stt_resample") == "filtered")
+        pcm = self._upsample(alaw, **self.hub.stt_sound)
         self._audio.put_nowait(pcm)
         if self._sample is not None and len(self._sample) < SPEAKER_SAMPLE_SECONDS * 32000:
             self._sample += pcm

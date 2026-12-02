@@ -2,6 +2,35 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.9 - 2026-12-02
+
+The measurements of 2026-12-02 on the 6741W, written down, and two things
+the owner's reports support that put nothing new on the wire. Every default
+is as in 0.3.8. See `docs/upgrade-0.3.9.md`.
+
+### Added
+
+- `stt_noise` (0 to 4) and `stt_gain` (0 to 31) in the options line: noise
+  suppression and automatic gain on the visitor's sound before
+  speech-to-text, with the library and the scale of Home Assistant's voice
+  pipeline. Off by default (#33, #57).
+- `building_no_actuators` in the options line: with the mode option on
+  Building mode an actuator command is refused and nothing is sent. The
+  6741W manual gives actuators to Kit mode alone. Off by default.
+- "Results 2026-12-02" in `docs/experiment-plan-audio-start.md`: the sound
+  starts about 5.5 s after the start of a call whatever is sent, the panel
+  sends no media offer, `video_first` is never to be the default, a key
+  frame every second gives a slightly smoother picture (#27, #28, #32).
+
+### Not done, and why
+
+- Everything in the table of section 4 of `docs/upgrade-0.3.9.md`: release
+  causes, actuator states, a door sensor, a key frame message, HD by
+  `set-video-resolution`, the panel's Wi-Fi signal. Neither the owner's
+  reports nor any public project has the bytes.
+- The firmware check from the vendor's cloud (#30): keeping an account is
+  not approved.
+
 ## 0.3.8 - 2026-12-02
 
 The panel beyond the one call: several entrances, the porter's switchboard,

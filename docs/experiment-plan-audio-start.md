@@ -438,3 +438,57 @@ nothing to measure in a run: `stt_resample=filtered` (the visitor's sound is
 interpolated to 16 kHz, not doubled) and `tts_8k=on` (speech is asked for
 at 8 kHz, so the speech engine brings the rate down, with its filter).
 Several go in one line: `talk_200,stt_resample=filtered,tts_8k=on`.
+
+## Results 2026-12-02
+
+Run on the 6741W in Kit mode (entrance SB100001) with 0.3.8, 01:23 to
+01:34, 23 calls in all. The files are
+`/config/comelit_vip/experiments/20261202-0023*.json` to
+`20261202-0031*.json` on the Home Assistant host. No call was refused and
+the bus guard never tripped.
+
+Median of `first_audio_ms` per variant, in ms from the start of the call:
+
+| Variant | First sound | Against the baseline | Video |
+|---|---|---|---|
+| `baseline` (two runs) | 5481 and 5634 | | 12 pictures a second |
+| `voice_first` | 6049 | slower | |
+| `video_first` | 6565 | slower by about a second | drops to 2 pictures a second |
+| `ring_like` | 5640 | the same | |
+| `capab_bit1` (two runs) | 5555 and 6222 | the same to slower | |
+| `payload_1300` | 5554 | the same | |
+| `key_frames` | 5754 | the same | 14 pictures a second |
+| `backchannel_late` | 5606 | the same | |
+
+The first picture came 2.9 to 3.8 s after the start of the call in every
+variant. An empty cell was not part of what was reported; the files have it.
+
+What this settles:
+
+- **A.** The sound starts about 5.5 s after the start of the call whatever
+  is sent: the two baselines differ by 150 ms, and no variant is below
+  either by the 500 ms that section 9 asks for. The delay is the panel's.
+  No variant becomes the default and the call stays the call of 0.3.5.
+- **B, C, D are out.** The order of the requests (`voice_first`,
+  `video_first`), our own answer and the late channels (`ring_like`), and
+  our own sound (`backchannel_late`) change nothing for the better.
+- **The capability bit (10b, issue 28) does nothing here.** `capab_bit1`
+  is as slow as the baseline or slower. The gate of the vendor engine is
+  the app's own, not the panel's.
+- **No media offer (10a, issue 27).** The panel sent no 0x0012 on any call
+  of our own. `answer_offer` has nothing to answer on a 6741W, and there is
+  no offered address to wait for.
+- **`video_first` must never be the default.** It costs the sound a second
+  and the picture falls to 2 a second. It stays a variant of a run and
+  nothing else.
+- **The payload limit (10d, issue 32) changes nothing** that was measured.
+  65535 stays.
+- **A key frame asked for every second or two makes the picture a little
+  smoother**: 14 pictures a second against 12, for a sound 100 to 300 ms
+  later, which is inside the spread of the baseline. Whoever wants that
+  sets **Ask for a key frame every** (`video_key_frame_seconds`) to 1 in
+  the options; the default stays 0.
+
+Not measured in these runs: E (silence at first, `leading_quiet_ms`), F
+(behind the relay, section 8), and the talk buffer of 10e, which needs a
+person at the microphone and not a run.

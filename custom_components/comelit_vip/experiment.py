@@ -63,7 +63,18 @@ PRESETS: dict[str, dict] = {
     "talk_200": {"talk_buffer_ms": 200},
     "talk_200_prebuffer": {"talk_buffer_ms": 200, "talk_prebuffer_ms": 40},
 }
-_BOOLS = ("send_answer", "udpm_late", "nudges", "mute", "sound", "answer_offer", "send_offer", "tts_8k", "follow_panel_voice")
+_BOOLS = (
+    "send_answer",
+    "udpm_late",
+    "nudges",
+    "mute",
+    "sound",
+    "answer_offer",
+    "send_offer",
+    "tts_8k",
+    "follow_panel_voice",
+    "building_no_actuators",
+)
 _CHOICES = {"order": ORDERS, "backchannel": BACKCHANNELS, "fill": FILLS, "stt_resample": ("repeat", "filtered")}
 _NUMBERS = {
     "video_delay_ms": (0, 5000),
@@ -73,10 +84,14 @@ _NUMBERS = {
     "max_payload": (500, 0xFFFF),
     "talk_buffer_ms": (100, 2000),
     "talk_prebuffer_ms": (0, 200),
+    "stt_noise": (0, 4),  # the scales of Home Assistant's voice pipeline
+    "stt_gain": (0, 31),
 }
 # Switches of the options only, for the sound outside the call itself: how the visitor's sound is brought
 # to 16 kHz for speech-to-text (repeat: every sample twice, as 0.3.6), and speech asked for at 8 kHz.
-HUB_ONLY = ("stt_resample", "tts_8k")
+# 0.3.9: noise suppression and automatic gain on that sound, and no actuator command when the options
+# say Building mode (the 6741W manual: only Kit mode controls actuators).
+HUB_ONLY = ("stt_resample", "tts_8k", "stt_noise", "stt_gain", "building_no_actuators")
 # What the options set for every call; a variant of a run may set them for its calls.
 RUN_ONLY = ("sound", "fps", "bitrate", "key_seconds", "label")
 
