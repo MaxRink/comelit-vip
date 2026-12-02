@@ -369,7 +369,7 @@ class LiveTranscript:
         """Take 20 ms of the entrance's sound. Cheap, on the event loop; only the engine's work is elsewhere."""
         if not self.enabled or self.hub.conversation_active:
             return  # off; or the satellite's pipeline is listening and hands us the text
-        pcm = self._upsample(alaw, filtered=self.hub.experiment.get("stt_resample") == "filtered")
+        pcm = self._upsample(alaw, **self.hub.stt_sound)
         likely = self._voice(alaw, pcm)
         self._heard["ms"] += FRAME_MS
         self._heard["voice_ms"] += FRAME_MS if likely >= VOICE_START else 0

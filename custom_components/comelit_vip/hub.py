@@ -2007,6 +2007,12 @@ class ComelitVipHub:
                 "refused: the responder is talking with the visitor. Only a person pressing the button in "
                 "Home Assistant can open a door during that"
             )
+        if isinstance(target, Actuator) and self.mode_option == MODE_BUILDING and self.experiment.get("building_no_actuators"):
+            # Opt-in, and only for a mode the options name. The 6741W manual gives actuators to Kit mode alone.
+            raise ViperError(
+                "refused, nothing was sent: the options say the monitor is in Building mode (S3-1 OFF), where it "
+                "does not control actuators; that needs Kit mode (S3-1 ON)"
+            )
         hold = self._holds.get(target.key)
         if hold is not None:
             # Held open already: a press makes the time start again. No second row of releases.
@@ -2736,6 +2742,16 @@ class ComelitVipHub:
         if ring is not None:
             raise ViperError("the ring has not been answered; an unanswered ring cannot be ended from here")
         raise ViperError("there is no call to hang up")
+
+    @property
+    def stt_sound(self) -> dict:
+        """Return how the visitor's sound is prepared for speech-to-text, as the options line says."""
+        switches = self.experiment
+        return {
+            "filtered": switches.get("stt_resample") == "filtered",
+            "noise": switches.get("stt_noise", 0),
+            "gain": switches.get("stt_gain", 0),
+        }
 
     def _check_self_activation(self) -> None:
         """Raise ViperError, in words, if a call of our own to the entrance may not be placed now."""

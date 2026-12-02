@@ -9,10 +9,16 @@ try:
     import audioop
 except ImportError:  # pragma: no cover - then every sound goes through ffmpeg
     audioop = None
+try:
+    # A requirement of Home Assistant's voice pipeline, which this integration depends on.
+    from pyspeex_noise import AudioProcessor
+except ImportError:  # pragma: no cover - then the sound goes on as it came
+    AudioProcessor = None
 
 LIMIT = 0.89 * 32767  # the same ceiling as the limiter of the ffmpeg path
 BLOCK = 320  # 20 ms of 8 kHz, 16 bit
 HEADER_MAX = 4096
+ENHANCE_CHUNK = 320  # 10 ms of 16 kHz, 16 bit: what the noise suppression takes at a time
 
 
 class Upsampler:
@@ -26,14 +32,29 @@ class Upsampler:
     def __init__(self, repeat) -> None:
         self._repeat = repeat
         self._state = None
+        self._enhance: tuple = (0, 0, None, b"")  # noise level, gain, the processor, what waits for a full 10 ms
 
-    def __call__(self, alaw: bytes, *, filtered: bool) -> bytes:
-        """Return the PCM of one piece of sound."""
+    def __call__(self, alaw: bytes, *, filtered: bool, noise: int = 0, gain: int = 0) -> bytes:
+        """Return the PCM of one piece of sound.
+
+        ``noise`` (0 to 4) and ``gain`` (0 to 31) are noise suppression and
+        automatic gain, on the scale and with the library of Home Assistant's
+        own voice pipeline. 0 and 0: the sound is not touched.
+        """
         if not filtered or audioop is None:
             self._state = None
-            return self._repeat(alaw)
-        pcm, self._state = audioop.ratecv(audioop.alaw2lin(alaw, 2), 2, 1, 8000, 16000, self._state)
-        return pcm
+            pcm = self._repeat(alaw)
+        else:
+            pcm, self._state = audioop.ratecv(audioop.alaw2lin(alaw, 2), 2, 1, 8000, 16000, self._state)
+        if not (noise or gain) or AudioProcessor is None:
+            return pcm
+        if self._enhance[:2] != (noise, gain):
+            # The scaling of homeassistant.components.assist_pipeline.audio_enhancer.
+            self._enhance = (noise, gain, AudioProcessor(gain * 300, noise * -15), b"")
+        processor, pcm = self._enhance[2], self._enhance[3] + pcm
+        whole = len(pcm) - len(pcm) % ENHANCE_CHUNK
+        self._enhance = (noise, gain, processor, pcm[whole:])
+        return b"".join(processor.Process10ms(pcm[at : at + ENHANCE_CHUNK]).audio for at in range(0, whole, ENHANCE_CHUNK))
 
 
 class WavToAlaw:
