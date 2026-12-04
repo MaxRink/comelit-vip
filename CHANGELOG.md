@@ -10,8 +10,9 @@ default moves.
 ### Added
 
 - The entrance camera declares two-way audio (Home Assistant 2026.11 or
-  newer). With the Labs feature "Two-way audio" on and Home Assistant opened
-  over HTTPS, the built-in camera player shows a talk button. The microphone
+  newer). From Home Assistant 2026.12, with the Labs feature "Two-way audio"
+  on and Home Assistant opened over HTTPS, the built-in camera player shows a
+  talk button. The microphone
   goes through Home Assistant's go2rtc to the relay's ONVIF backchannel, the
   same path the WebRTC Camera card uses. Older releases are unchanged.
 - `docs/two-way-talk.md`: the built-in player as the talk path, and a

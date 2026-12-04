@@ -43,12 +43,13 @@ entrance panel == Simplebus ==> monitor ==Wi-Fi, TCP 64100==> this integration
    That also holds inside the companion app. Open Home Assistant through its
    `https://` address. On plain `http://` you can see and hear, but not talk.
 2. **WebRTC.** HLS carries no microphone and drops this sound format.
-3. **A player with a microphone.** From Home Assistant 2026.11 the camera
-   declares two-way audio. Turn on the Labs feature **Two-way audio**
-   (Settings, System, Labs). The built-in camera player then shows a talk
-   button and sends the microphone through Home Assistant's own go2rtc. On an
-   older Home Assistant, or without the Labs feature, use a card that sends
-   the microphone through go2rtc, for example the WebRTC Camera custom card.
+3. **A player with a microphone.** On Home Assistant 2026.11 or newer the
+   camera declares two-way audio. From Home Assistant 2026.12, with the Labs
+   feature **Two-way audio** on (Settings, System, Labs), the built-in camera
+   player shows a talk button and sends the microphone through Home
+   Assistant's own go2rtc. On Home Assistant 2026.11 or older, or without the
+   Labs feature, use a card that sends the microphone through go2rtc, for
+   example the WebRTC Camera custom card.
 4. **No orientation on the camera.** Leave the camera's orientation (in the
    entity settings) on its default. Any other orientation makes Home
    Assistant's go2rtc re-encode the stream through FFmpeg, and that path has
@@ -64,8 +65,8 @@ Labs feature **Two-way audio** on, the built-in camera player (for example the
 more-info dialog of the camera) shows a talk button. Its own RTSP port is
 18554, so it does not clash with the relay on 8554.
 
-Without the Labs feature, or on Home Assistant before 2026.11, use a card that
-talks to go2rtc and give it the relay URL:
+Without the Labs feature, or on Home Assistant 2026.11 or older, use a card
+that talks to go2rtc and give it the relay URL:
 
 ```yaml
 type: custom:webrtc-camera
