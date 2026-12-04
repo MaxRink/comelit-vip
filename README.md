@@ -28,7 +28,8 @@ Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
 [0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md),
 [0.3.7](docs/upgrade-0.3.7.md), [0.3.8](docs/upgrade-0.3.8.md),
 [0.3.9](docs/upgrade-0.3.9.md). There is no
-note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11.
+note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11,
+nor for 0.3.10: it only declares two-way audio on the camera.
 
 The additions are tested against a fake panel. On real hardware one
 combination was tried: a 6741W in Kit mode. See [Hardware](#hardware).
