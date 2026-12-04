@@ -275,7 +275,7 @@ The cause is the byte at offset 2 of a release.
 |---|---|---|
 | 0 | normal; also "command accepted" for a door or an output | wire |
 | 8 | busy: a ring or another call is up | wire |
-| 10 | answered elsewhere | wire, seen on a wired monitor when the wall monitor took the call; whether a 6741W sends it is not known |
+| 10 | answered elsewhere | wire, seen on a wired monitor and on a 6741W (firmware 2.1.3, Kit mode, five rings 2026-11-30 to 2026-12-04) when the wall monitor took the call, 10 to 27 s after the ring |
 
 These three are the only causes with a confirmed number in this repository.
 The engine and the app know fifteen release causes; their numbers were not

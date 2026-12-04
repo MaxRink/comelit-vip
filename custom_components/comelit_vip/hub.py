@@ -29,6 +29,7 @@ from .const import (
     CALL_ANSWERED,
     CALL_IDLE,
     CALL_LIVE_VIEW,
+    CALL_RECORD_MAX_SECONDS,
     CALL_RINGING,
     CONF_PANEL_CACHE,
     CONNECTION_MAX_AGE,
@@ -51,6 +52,8 @@ from .const import (
     EVENT_ANSWERED,
     EVENT_ANSWERED_ELSEWHERE,
     EVENT_CALL_ENDED,
+    EVENT_CALL_RECORDING,
+    EVENT_CALL_TRANSCRIPT,
     EVENT_DOOR_HOLD_ENDED,
     EVENT_DOOR_RELEASED,
     EVENT_FLOOR_CALL,
@@ -74,6 +77,7 @@ from .const import (
     MANUFACTURER,
     MAX_DOOR_HOLD,
     MAX_LIVE_VIEW_SECONDS,
+    MEDIA_PATTERNS,
     MIN_LIVE_VIEW_SECONDS,
     MODE_AUTO,
     MODE_BUILDING,
@@ -351,6 +355,14 @@ class ComelitVipHub:
         self.prearm_ring = True
         self.preview_on_ring = True
         self.preview_clip_seconds: float = DEFAULT_PREVIEW_CLIP_SECONDS
+        # Off by default, each: record an answered ring with its sound, keep each call's transcript as a file,
+        # delete recordings after some days, answer a ring nobody else took.
+        self.record_answered = False
+        self.call_transcripts = False
+        self.media_days = 0
+        self.auto_answer_seconds = 0.0
+        # The files of the last ring, named before they are written, so that its transcript can point at them.
+        self.ring_files: dict[str, str | None] = {}
         # The timeline of the last ring, in ms from the ring.
         self.ring_timing: dict = {}
         # Saying something at the entrance.
@@ -1139,6 +1151,8 @@ class ComelitVipHub:
         if entrance:
             self._ring_started = self.hass.loop.time()
             self.ring_timing = {"at": event.received_at.isoformat()}
+        if entrance and self.auto_answer_seconds > 0:
+            self._spawn(self._auto_answer(event.connection, self.ring_id), "comelit_vip.auto_answer")
         if entrance and (self.preview_on_ring or self.snapshot_on_ring):
             # From the ring's own call: no call of ours, and the visitor is still there.
             self._spawn(self._ring_preview(event), "comelit_vip.ring_preview")
@@ -1215,9 +1229,9 @@ class ComelitVipHub:
             base["seconds_since_last_ring"] = call["seconds_since_last_ring"]
         base["call_type"] = call.get("type")
         if not answered:
-            # Cause 10 is what a wired monitor showed when the wall monitor took
-            # the call. Without it, a call somebody answered at the wall monitor
-            # cannot be told from one nobody answered.
+            # Cause 10: the wall monitor or a phone took the call (seen on a wired
+            # monitor and on a 6741W). Without it, a call somebody answered at the
+            # wall monitor cannot be told from one nobody answered.
             elsewhere = cause == CAUSE_ANSWERED_ELSEWHERE
             if not elsewhere:
                 self.last_missed = now
@@ -1301,8 +1315,14 @@ class ComelitVipHub:
         stamp = event.received_at.strftime("%Y%m%d-%H%M%S")
         picture = directory / f"ring-{stamp}.jpg"
         clip = directory / f"ring-{stamp}.mp4" if self.preview_on_ring and self.preview_clip_seconds > 0 else None
+        self.ring_files = {
+            "ring_id": self.ring_id,
+            "name": f"ring-{stamp}",
+            "snapshot": str(picture),
+            "video": str(clip) if clip else None,
+        }
         try:
-            await self.hass.async_add_executor_job(_prepare_folder, directory)
+            await self.hass.async_add_executor_job(_prepare_folder, directory, self.media_days)
             await self.relay.prepare(target)
         except Exception as err:
             _MEDIA.info("no preview of the ring at %s: %s", target, err)
@@ -1397,6 +1417,113 @@ class ComelitVipHub:
         data = {**data, "timestamp": datetime.now(UTC).isoformat()}
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
+
+    async def _auto_answer(self, connection: int, ring_id: str) -> None:
+        """Answer the ring if nobody took it in the time the options give. A ring taken elsewhere has ended by then."""
+        await asyncio.sleep(self.auto_answer_seconds)
+        ring = self._ring()
+        if ring is None or ring.peer_id != connection or ring_id != self.ring_id or ring.answered or ring.ended.is_set():
+            return
+        if self.responder_mode:
+            return  # the responder answers by itself, after its own wait
+        try:
+            await self.async_answer()
+        except ViperError as err:
+            _CALL.info("could not answer the ring after %.0f s: %s", self.auto_answer_seconds, err)
+            return
+        _CALL.info("nobody took the ring for %.0f s: answered it, as the options ask", self.auto_answer_seconds)
+
+    async def _record_answered(self, ring: CtpConnection) -> None:
+        """Record picture and sound of a ring answered here, until the call ends or for the longest recording.
+
+        Off unless the options ask for it: it stores what people say. The
+        relay offers the sound only to a client that comes once the sound is
+        open, so ffmpeg starts after that.
+        """
+        event = ring.event
+        target = event.origin if self.config is None or self.config.is_entrance(event.origin) else self.entrance
+        directory = Path(self.record_path)
+        url = self.stream_url("127.0.0.1", target) if target else None
+        if url is None or not await self.hass.async_add_executor_job(self.hass.config.is_allowed_path, str(directory)):
+            _MEDIA.info("no recording of the call: %s is not a media folder or an allowed path", directory)
+            return
+        ring_id = self.ring_id
+        name = f"ring-{event.received_at.strftime('%Y%m%d-%H%M%S')}"
+        video = directory / f"{name}-call.mp4"
+        if self.ring_files.get("ring_id") != ring_id:  # no preview of this ring
+            self.ring_files = {"ring_id": ring_id, "name": name, "snapshot": None, "video": None}
+        self.ring_files["recording"] = str(video)
+        self.relay.holds += 1
+        try:
+            try:
+                await self.hass.async_add_executor_job(_prepare_folder, directory, self.media_days)
+                await self.relay.prepare(target)
+                await self._voice_call(ring)
+            except Exception as err:
+                self.ring_files["recording"] = None
+                _MEDIA.info("no recording of the call: %s", err)
+                return
+            args = ["-rtsp_transport", "tcp", "-i", url, "-map", "0", "-t", str(CALL_RECORD_MAX_SECONDS)]
+            # The sound is G.711, which MP4 does not take. Fragmented, so that a recording cut short still plays.
+            args += ["-c:v", "copy", "-c:a", "aac", "-movflags", "+frag_keyframe+empty_moov+default_base_moof"]
+            _code, _out, stderr = await self._run_ffmpeg(
+                [*args, "-y", str(video)], timeout=CALL_RECORD_MAX_SECONDS + RECORD_GRACE, capture=False
+            )
+        finally:
+            self.relay.release()
+        if not await self.hass.async_add_executor_job(_size, video):
+            if self.ring_files.get("ring_id") == ring_id:
+                self.ring_files["recording"] = None
+            _MEDIA.info("no recording of the call: %s", stderr.decode(errors="replace").strip()[:300] or "nothing arrived")
+            return
+        _MEDIA.info("saved the answered call as %s", video)
+        self._fire({"type": EVENT_CALL_RECORDING, "ring_id": ring_id, "video": str(video), "video_url": self.media_url(video)})
+
+    async def async_keep_call_transcript(self, record: dict) -> None:
+        """Write a call's live transcript as a file, with the ring's files it belongs to. Only if the options ask for it."""
+        if not self.call_transcripts or not record.get("turns"):
+            return
+        name = f"{record['type']}-{record['at'][11:19].replace(':', '')}"
+        if record["call_id"] == self.ring_files.get("ring_id"):
+            record = {**record, **{key: value for key, value in self.ring_files.items() if key != "name"}}
+            # Named as the ring's picture and clip: ring-<time> there, ring-<time> here.
+            name = self.ring_files["name"]
+        lines = [f"{record['type']} {record['call_id']}, {record['at']}"]
+        lines += [f"{name}: {record[name]}" for name in ("snapshot", "video", "recording") if record.get(name)]
+        lines += ["", *(f"{turn['t'][11:19]} {turn['who']}: {turn['text']}" for turn in record["turns"])]
+        folder = Path(self.record_path) / TRANSCRIPT_DIRNAME
+        try:
+            paths = await self.hass.async_add_executor_job(
+                _write_transcript, folder, record, "\n".join(lines), self.transcript_days, name
+            )
+        except OSError as err:
+            _MEDIA.error("could not write the transcript of the call: %s", err)
+            return
+        self._fire(
+            {
+                "type": EVENT_CALL_TRANSCRIPT,
+                "call_id": record["call_id"],
+                "ring_id": record.get("ring_id"),
+                "turns": len(record["turns"]),
+                "json": paths[0],
+                "text_file": paths[1],
+                "video": record.get("video"),
+                "recording": record.get("recording"),
+            }
+        )
+
+    async def async_sweep_media(self, _now: datetime | None = None) -> None:
+        """Delete the recordings and transcripts older than the options keep them."""
+        folder = Path(self.record_path)
+        if not await self.hass.async_add_executor_job(self.hass.config.is_allowed_path, str(folder)):
+            return
+        try:
+            gone = await self.hass.async_add_executor_job(_sweep, folder, self.media_days, self.transcript_days)
+        except OSError as err:
+            _MEDIA.warning("could not clean up %s: %s", folder, err)
+            return
+        if gone:
+            _MEDIA.info("deleted %d recording(s) and transcript(s) older than the options keep them", gone)
 
     async def _snapshot_after_ring(self, target: str) -> None:
         """Take the picture owed after a ring; nobody is waiting, so log rather than raise."""
@@ -2298,11 +2425,14 @@ class ComelitVipHub:
         loop = asyncio.get_running_loop()
         pressed = loop.time()
         async with self._ring_lock:
+            first = not ring.answered  # a second press answers nothing and records nothing again
             ring.keep = True  # an explicit answer: a door press no longer hangs up
             ring.answered_at = pressed
             await self.session.answer(ring)
             self._mark_answered(ring)
             self.ring_timing["answer_ms"] = round((loop.time() - pressed) * 1000)
+            if first and self.record_answered and self.relay is not None:
+                self._spawn(self._record_answered(ring), "comelit_vip.record_answered")
             # A preview may be running: the ring was joined when it started.
             # Its channels are kept and the sound is opened on them, so the
             # viewers stay and nothing has to be set up again.
@@ -2450,7 +2580,7 @@ class ComelitVipHub:
                 said, seconds = await self._play(call, alaw, ring.ended)
                 _SATELLITE.info("said %.1f s of %.1f s at %s, started by %s", said, seconds, target, by)
             finally:
-                self.relay.holds -= 1
+                self.relay.release()
         return self._said(said, seconds, answered_for_this, text, "ring")
 
     async def _say_live(self, alaw: bytes | AsyncIterator[bytes], by: str, text: str | None) -> dict:
@@ -2824,7 +2954,7 @@ class ComelitVipHub:
         except Exception as err:
             if self._live_hold:
                 self._live_hold = False
-                self.relay.holds -= 1
+                self.relay.release()
             self._armed_until = 0.0
             if isinstance(err, ViperRefusedError) and self.mode == MODE_BUILDING:
                 raise ViperError(
@@ -3011,7 +3141,7 @@ class ComelitVipHub:
             self._live_timer = None
         if self._live_hold and self.relay is not None:
             self._live_hold = False
-            self.relay.holds -= 1
+            self.relay.release()
         if live is None:
             return
         call = self.last_call
@@ -3320,9 +3450,12 @@ async def _end(process: asyncio.subprocess.Process) -> None:
             await process.wait()
 
 
-def _prepare_folder(directory: Path) -> None:
-    """Create the folder for the files of a ring and delete the oldest of them."""
+def _prepare_folder(directory: Path, media_days: float = 0) -> None:
+    """Create the folder for the files of a ring and delete the oldest: by age if days are set, else by count."""
     directory.mkdir(parents=True, exist_ok=True)
+    if media_days > 0:
+        _sweep_media(directory, media_days)
+        return
     files = sorted(directory.glob("ring-*.*"), key=lambda path: path.name)
     for old in files[: max(len(files) - RING_FILES_KEPT, 0)]:
         with contextlib.suppress(OSError):
@@ -3380,21 +3513,45 @@ def _write_capability(folder: Path, stem: str, report: dict) -> list[str]:
     return [str(path) for path in paths]
 
 
-def _write_transcript(folder: Path, record: dict, text: str, keep_days: int) -> tuple[str, str]:
-    """Write one transcript as JSON and as text, and delete the days that are older than ``keep_days``."""
-    import json
-    from datetime import timedelta
+def _write_transcript(folder: Path, record: dict, text: str, keep_days: int, name: str | None = None) -> tuple[str, str]:
+    """Write one transcript as JSON and as text, and delete the days that are older than ``keep_days``.
 
+    The file is named ``name``, else by the time of ``record["at"]``.
+    """
     day = folder / record["at"][:10]
     day.mkdir(parents=True, exist_ok=True)
-    stem = day / record["at"][11:19].replace(":", "")
+    stem = day / (name or record["at"][11:19].replace(":", ""))
     stem.with_suffix(".json").write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
     stem.with_suffix(".txt").write_text(text + "\n", encoding="utf-8")
-    oldest = (datetime.now(UTC) - timedelta(days=keep_days)).date().isoformat()
-    for old in folder.iterdir():
-        if old.is_dir() and old.name < oldest:
-            _delete_tree(old)
+    _prune_transcripts(folder, keep_days)
     return str(stem.with_suffix(".json")), str(stem.with_suffix(".txt"))
+
+
+def _prune_transcripts(folder: Path, keep_days: int) -> int:
+    """Delete the days of transcripts older than ``keep_days``. Returns how many files went."""
+    if keep_days <= 0 or not folder.is_dir():
+        return 0
+    oldest = (datetime.now(UTC) - timedelta(days=keep_days)).date().isoformat()
+    return sum(_delete_tree(old) for old in folder.iterdir() if old.is_dir() and old.name < oldest)
+
+
+def _sweep_media(directory: Path, days: float) -> int:
+    """Delete what the integration recorded in ``directory`` more than ``days`` ago. Returns how many files went."""
+    oldest = time.time() - days * 86400
+    gone = 0
+    for pattern in MEDIA_PATTERNS:
+        for path in directory.glob(pattern):
+            with contextlib.suppress(OSError):
+                if path.is_file() and path.stat().st_mtime < oldest:
+                    path.unlink()
+                    gone += 1
+    return gone
+
+
+def _sweep(directory: Path, media_days: float, transcript_days: int) -> int:
+    """Apply both retentions: the recordings by ``media_days`` (0: none by age), the transcripts by their days."""
+    gone = _sweep_media(directory, media_days) if media_days > 0 and directory.is_dir() else 0
+    return gone + _prune_transcripts(directory / TRANSCRIPT_DIRNAME, transcript_days)
 
 
 def _delete_tree(folder: Path) -> int:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Awaitable, Callable
+from datetime import timedelta
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
@@ -15,13 +16,16 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_track_time_interval
 
 from . import debug
 from .capture import DEFAULT_BUNDLE_HOURS, DEFAULT_MAX_MB
 from .const import (
+    CONF_AUTO_ANSWER_SECONDS,
     CONF_CALL_BUDGET,
     CONF_CALL_COOLDOWN,
     CONF_CALL_COOLDOWN_MIN,
+    CONF_CALL_TRANSCRIPTS,
     CONF_CAPTURE_BUNDLE_HOURS,
     CONF_CAPTURE_DAYS,
     CONF_CAPTURE_MAX_MB,
@@ -38,6 +42,7 @@ from .const import (
     CONF_LIVE_VIEW_SOUND,
     CONF_LOG_LEVEL,
     CONF_LOG_SUBSYSTEMS,
+    CONF_MEDIA_DAYS,
     CONF_MONITOR_MODE,
     CONF_PANEL_CACHE,
     CONF_PREVIEW_CLIP_SECONDS,
@@ -45,6 +50,7 @@ from .const import (
     CONF_PROBE_INTERVAL,
     CONF_QUICK_REPLIES,
     CONF_RECONNECT_MAX,
+    CONF_RECORD_ANSWERED,
     CONF_RECORD_ON_RING,
     CONF_RECORD_PATH,
     CONF_RECORD_SECONDS,
@@ -93,6 +99,7 @@ from .const import (
     MAX_DOOR_HOLD,
     MAX_QUICK_REPLIES,
     MAX_TALK_GAIN,
+    MEDIA_SWEEP_INTERVAL,
     MODE_AUTO,
     NO_QUICK_REPLIES,
     PROBE_INTERVAL,
@@ -164,6 +171,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ComelitVipEntry) -> bool
     _rekey_first_entrance(hass, hub)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(async_update_options))
+    # The retention of the options applies even when nobody rings for a while.
+    entry.async_on_unload(async_track_time_interval(hass, hub.async_sweep_media, timedelta(seconds=MEDIA_SWEEP_INTERVAL)))
+    hub._spawn(hub.async_sweep_media(), "comelit_vip.sweep")
     return True
 
 
@@ -288,6 +298,10 @@ def _apply_options(hub: ComelitVipHub, entry: ComelitVipEntry) -> None:
     hub.preview_on_ring = entry.options.get(CONF_PREVIEW_ON_RING, True)
     hub.prearm_ring = hub.preview_on_ring
     hub.preview_clip_seconds = float(entry.options.get(CONF_PREVIEW_CLIP_SECONDS, DEFAULT_PREVIEW_CLIP_SECONDS))
+    hub.record_answered = entry.options.get(CONF_RECORD_ANSWERED, False)
+    hub.call_transcripts = entry.options.get(CONF_CALL_TRANSCRIPTS, False)
+    hub.media_days = int(entry.options.get(CONF_MEDIA_DAYS, 0))
+    hub.auto_answer_seconds = float(entry.options.get(CONF_AUTO_ANSWER_SECONDS, 0))
     hub.video_hd = entry.options.get(CONF_VIDEO_HD, False)
     size = entry.options.get(CONF_VIDEO_SIZE)
     hub.video_size = tuple(int(part) for part in size.split("x")) if size in VIDEO_SIZES else None

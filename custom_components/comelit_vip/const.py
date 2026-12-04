@@ -27,9 +27,25 @@ CONF_CALL_BUDGET: Final = "call_budget"
 CONF_PREVIEW_ON_RING: Final = "preview_on_ring"
 CONF_PREVIEW_CLIP_SECONDS: Final = "preview_clip_seconds"
 DEFAULT_PREVIEW_CLIP_SECONDS: Final = 5
-MAX_PREVIEW_CLIP_SECONDS: Final = 30
-RING_FILES_KEPT: Final = 40  # stills and clips of rings; older ones are deleted
+# The clip ends with the ring, at the latest after this long: it can cover a whole ring.
+MAX_PREVIEW_CLIP_SECONDS: Final = 90
+RING_FILES_KEPT: Final = 40  # stills and clips of rings, when no retention in days is set; older ones are deleted
 EVENT_RING_PREVIEW: Final = "ring_preview"
+# Recording the picture and sound of a ring answered in Home Assistant. Off by default: it stores what people say.
+CONF_RECORD_ANSWERED: Final = "record_answered"
+CALL_RECORD_MAX_SECONDS: Final = 180
+EVENT_CALL_RECORDING: Final = "call_recording"
+EVENT_CALL_TRANSCRIPT: Final = "call_transcript"
+# Keep the live transcript of each call as a file, next to the transcripts of the satellite. Off by default.
+CONF_CALL_TRANSCRIPTS: Final = "call_transcripts"
+# Delete stills, clips and recordings older than this many days. 0: keep the last RING_FILES_KEPT ring files instead.
+CONF_MEDIA_DAYS: Final = "media_days"
+MAX_MEDIA_DAYS: Final = 365
+MEDIA_SWEEP_INTERVAL: Final = 3600  # s
+MEDIA_PATTERNS: Final = ("ring-*", "ring_*", "grab-*")  # what the integration names itself in the clip folder
+# Answer an unanswered ring from an entrance after this many seconds. 0: never. Off by default.
+CONF_AUTO_ANSWER_SECONDS: Final = "auto_answer_seconds"
+MAX_AUTO_ANSWER_SECONDS: Final = 60
 
 # Saying something at the entrance, through the intercom's Assist satellite.
 CONF_QUICK_REPLIES: Final = "quick_replies"

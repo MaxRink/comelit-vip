@@ -327,6 +327,12 @@ class RtspRelay:
         self.client_log: deque[dict] = deque(maxlen=20)
         self.on_client_gone: Callable[[dict], None] | None = None
 
+    def release(self) -> None:
+        """Give back a hold, and let the call go idle if nobody is left on it."""
+        self.holds -= 1
+        if self.viewers == 0:
+            self._idle.set()
+
     def clients_report(self) -> dict:
         """Return what the RTSP clients did and when: the part between the relay and go2rtc or ffmpeg."""
         return {"connected": [client.report() for client in self._clients], "recent": list(self.client_log)}

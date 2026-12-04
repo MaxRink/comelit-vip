@@ -270,13 +270,13 @@ class LiveTranscript:
         if not self.call_id:
             return
         self._end_segment()
+        # Kept before the wait: a ring that comes meanwhile starts a transcript of its own.
+        call_id, call_type, started, turns = self.call_id, self.call_type, self.started, self.turns
         if self._pending:
             with contextlib.suppress(Exception):
                 await asyncio.wait(list(self._pending), timeout=5)
         if self._heard["ms"]:
-            self.hub.capture.note(
-                "vad", call_id=self.call_id, sound_ms=self._heard["ms"], seconds=self.seconds_of(self.call_id)
-            )
+            self.hub.capture.note("vad", call_id=call_id, sound_ms=self._heard["ms"], seconds=self.seconds_of(call_id))
             # Tells a detector that hears nothing from an entrance where nobody spoke.
             _LOGGER.debug(
                 "sound of the call: %.1f s, voice for %d ms, at most %.2f (%s), %d turn(s)",
@@ -284,20 +284,22 @@ class LiveTranscript:
                 self._heard["voice_ms"],
                 self._heard["peak"],
                 self.detector,
-                len(self.turns),
+                len(turns),
             )
-        if self.turns and self.enabled:
-            self.history.append(
-                {
-                    "call_id": self.call_id,
-                    "type": self.call_type,
-                    "at": self.started.isoformat(timespec="seconds") if self.started else None,
-                    "turns": list(self.turns),
-                }
-            )
+        if turns and self.enabled:
+            record = {
+                "call_id": call_id,
+                "type": call_type,
+                "at": (started or datetime.now(UTC)).isoformat(timespec="seconds"),
+                "turns": list(turns),
+            }
+            self.history.append(record)
             self.prune()
             self.hub._save_history()
-        self.call_id, self.partial = "", ""
+            # Not awaited: a slow network share must not hold up the next call's transcript.
+            self.hub._spawn(self.hub.async_keep_call_transcript(dict(record)), "comelit_vip.call_transcript")
+        if self.call_id == call_id:
+            self.call_id, self.partial = "", ""
         self.hub._notify("transcript", {})
 
     def prune(self) -> None:

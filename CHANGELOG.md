@@ -2,6 +2,41 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.11 - 2026-12-04
+
+Keeping more of a ring, each part an option that is off by default. Nothing
+changes on the wire. See `docs/upgrade-0.3.11.md`.
+
+### Added
+
+- `record_answered`: a ring answered in Home Assistant is recorded with
+  picture and sound until the call ends, at most 3 minutes, as
+  `ring-<time>-call.mp4` next to the ring's picture and clip. Event
+  `call_recording`.
+- `call_transcripts`: with the live transcript on, each call's transcript is
+  written to `transcripts/<date>/`; the file of a ring is named like its
+  picture and clip and lists them. Event `call_transcript`. The live
+  transcript and its history are unchanged.
+- `media_days`: pictures, clips and recordings older than this are deleted,
+  at the start and every hour; the days of transcripts older than
+  `transcript_days` too. 0 keeps the last 40 ring files, as before.
+- `auto_answer_seconds`: answer a ring from an entrance that no other station
+  took in this time. Not while the responder mode is on.
+- README section "Recording a ring", with a note that these options record
+  people and that the law where you live decides whether and how long.
+
+### Changed
+
+- `preview_clip_seconds` goes up to 90 s (was 30). The clip ends with the
+  ring, so a long value covers the whole ring. The default stays 5.
+- With `transcripts` on, the description no longer says that calls you take
+  are never transcribed: `call_transcripts` can keep them.
+
+### Documentation
+
+- Cause 10 (answered elsewhere) is sent by a 6741W too: five rings on
+  2026-11-30 to 2026-12-04 ended with it when the wall monitor took them.
+
 ## 0.3.10 - 2026-12-04
 
 One capability on the camera entity. Nothing changes on the wire and no

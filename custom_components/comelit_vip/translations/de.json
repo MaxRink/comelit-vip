@@ -96,6 +96,7 @@
               "transcript_stt": "Spracherkennung für das Live-Transkript",
               "transcript_cloud_ok": "Eine Spracherkennung erlauben, die nicht lokal ist",
               "transcripts": "Transkripte der Gespräche des Satelliten behalten",
+              "call_transcripts": "Transkript jedes Gesprächs als Datei behalten",
               "transcript_days": "Tage, die Transkripte behalten werden"
             },
             "data_description": {
@@ -106,7 +107,8 @@
               "live_transcript": "Aus (Vorgabe): nichts, was ein Besucher sagt, wird zu Text. An: sobald ein Anruf seinen Ton offen hat, geht der Ton des Eingangs an die Spracherkennung; der Text wird gezeigt und für die unten eingestellten Tage behalten. Das verarbeitet die Sprache von Menschen an einem gemeinsamen Eingang; du bist dafür verantwortlich, sie zu informieren.",
               "transcript_stt": "Leer: die Erkennung der Assist-Pipeline des Eingangs. Eine lokale Erkennung wird empfohlen.",
               "transcript_cloud_ok": "Aus (Vorgabe). Nur mit Haken wird eine Erkennung benutzt, die nicht als lokal bekannt ist; dann verlässt die Sprache der Besucher das Haus.",
-              "transcripts": "Aus (Vorgabe): nichts wird aufgeschrieben. An: jedes Gespräch des Assist-Satelliten wird als Text im Clip-Ordner unter transcripts gespeichert. Gespräche, die du selbst führst, werden nie mitgeschrieben. Die Worte eines Besuchers sind personenbezogene Daten.",
+              "transcripts": "Aus (Vorgabe): nichts wird aufgeschrieben. An: jedes Gespräch des Assist-Satelliten wird als Text im Clip-Ordner unter transcripts gespeichert. Gespräche, die du selbst führst, werden nur mit der Option darunter behalten. Die Worte eines Besuchers sind personenbezogene Daten.",
+              "call_transcripts": "Aus (Vorgabe). An, bei eingeschaltetem Live-Transkript: Am Ende eines Gesprächs wird das Gesagte als Text und JSON im Clip-Ordner unter transcripts gespeichert und so viele Tage behalten wie unten eingestellt. Die Datei eines Klingelns heißt wie Bild und Clip des Klingelns und nennt sie. Damit wird gespeichert, was Menschen sagen: Prüfe vor dem Einschalten das Recht an deinem Wohnort.",
               "transcript_days": "Ältere Transkripte werden gelöscht. Vorgabe 30."
             }
           },
@@ -144,6 +146,9 @@
             "data": {
               "preview_on_ring": "Vorschau beim Klingeln",
               "preview_clip_seconds": "Vorschau-Clip in Sekunden (0: kein Clip)",
+              "record_answered": "Hier angenommenes Klingeln mit Ton aufnehmen",
+              "media_days": "Tage, die Bilder, Clips und Aufnahmen behalten werden (0: die letzten 40 Dateien)",
+              "auto_answer_seconds": "Klingeln annehmen, das niemand angenommen hat, nach (0: nie)",
               "snapshot_on_ring": "Ein Bild aufnehmen, wenn jemand klingelt",
               "record_on_ring": "Einen Clip aufnehmen, wenn jemand klingelt",
               "record_seconds": "Länge des Clips in Sekunden",
@@ -151,7 +156,10 @@
             },
             "data_description": {
               "preview_on_ring": "An (Vorgabe): bei einem Klingeln vom Eingang nimmt Home Assistant am Anruf des Klingelns teil, ohne anzunehmen, und behält das erste Bild als Standbild der Kamera und als Datei. Monitor und Telefone klingeln weiter. Das Klingeln belegt den Bus ohnehin; es kostet nichts zusätzlich.",
-              "preview_clip_seconds": "Ein kurzer Clip des Besuchers, neben dem Bild als MP4 gespeichert, das Benachrichtigungen auf dem Telefon abspielen können.",
+              "preview_clip_seconds": "Ein Clip des Besuchers, neben dem Bild als MP4 gespeichert, das Benachrichtigungen auf dem Telefon abspielen können. Er endet mit dem Klingeln, spätestens nach dieser Zeit (höchstens 90 s).",
+              "record_answered": "Aus (Vorgabe). An: Nimmt Home Assistant ein Klingeln an (Annehmen-Taste, Benachrichtigung, Sprechkarte, Responder, Annahme nach Wartezeit), werden Bild und Ton bis zum Gesprächsende aufgenommen, höchstens 3 Minuten, neben dem Clip des Klingelns als ring-zeit-call.mp4. Damit wird aufgenommen, was Menschen sagen: Prüfe vor dem Einschalten das Recht an deinem Wohnort.",
+              "media_days": "Ältere Bilder, Clips und Aufnahmen im Clip-Ordner werden gelöscht, stündlich geprüft. 0 behält stattdessen die letzten 40 Dateien von Klingeln. Transkripte haben ihre eigenen Tage.",
+              "auto_answer_seconds": "Aus (Vorgabe). Home Assistant nimmt ein Klingeln von einem Eingang an, das in dieser Zeit keine andere Station angenommen hat, etwa um es aufzunehmen oder mitzuschreiben. Ein am Wandmonitor angenommenes Klingeln ist dann schon zu Ende. Nicht bei eingeschaltetem Responder-Modus: Der Responder nimmt selbst an. Sobald hier angenommen ist, hören die anderen Stationen auf zu klingeln.",
               "snapshot_on_ring": "Aus (Vorgabe). Die Vorschau beim Klingeln behält schon ein Bild, ohne den Bus zu belasten; diese Option startet nach dem Klingeln einen eigenen Anruf.",
               "record_on_ring": "Aus (Vorgabe). An: nach einem Klingeln, das hier niemand angenommen hat, nimmt ein eigener Anruf einen Clip auf. Das braucht die Live-Ansicht ohne Klingeln und belegt den gemeinsamen Bus für die Länge des Clips.",
               "record_seconds": "Vorgabe 15. Jede Sekunde ist eine Sekunde Anruf auf dem gemeinsamen Bus.",
