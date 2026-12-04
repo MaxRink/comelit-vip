@@ -287,16 +287,17 @@ class LiveTranscript:
                 len(self.turns),
             )
         if self.turns and self.enabled:
-            self.history.append(
-                {
-                    "call_id": self.call_id,
-                    "type": self.call_type,
-                    "at": self.started.isoformat(timespec="seconds") if self.started else None,
-                    "turns": list(self.turns),
-                }
-            )
+            record = {
+                "call_id": self.call_id,
+                "type": self.call_type,
+                "at": (self.started or datetime.now(UTC)).isoformat(timespec="seconds"),
+                "turns": list(self.turns),
+            }
+            self.history.append(record)
             self.prune()
             self.hub._save_history()
+            # Not awaited: a slow network share must not hold up the next call's transcript.
+            self.hub._spawn(self.hub.async_keep_call_transcript(dict(record)), "comelit_vip.call_transcript")
         self.call_id, self.partial = "", ""
         self.hub._notify("transcript", {})
 

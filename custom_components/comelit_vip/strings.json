@@ -96,6 +96,7 @@
               "transcript_stt": "Speech-to-text engine for the live transcript",
               "transcript_cloud_ok": "Allow a speech-to-text engine that is not local",
               "transcripts": "Keep transcripts of the satellite's conversations",
+              "call_transcripts": "Keep a transcript file of each call",
               "transcript_days": "Days to keep transcripts"
             },
             "data_description": {
@@ -106,7 +107,8 @@
               "live_transcript": "Off: nothing a visitor says is turned into text. On: whenever a call has its sound open, the entrance's sound goes to the speech-to-text engine and the text is shown and kept with the history for the days set below. This processes the speech of people at a shared entrance; you are responsible for telling them.",
               "transcript_stt": "Empty: the engine of the entrance's Assist pipeline. A local engine is recommended.",
               "transcript_cloud_ok": "Only with this ticked is an engine used that is not known to be local.",
-              "transcripts": "Off: nothing a visitor said is written down. On: each conversation of the Assist satellite is saved as text in the clip folder under transcripts. Calls you take yourself are never transcribed. A visitor's words are personal data; at a shared entrance you are responsible for telling people.",
+              "transcripts": "Off: nothing a visitor said is written down. On: each conversation of the Assist satellite is saved as text in the clip folder under transcripts. Calls you take yourself are kept only with the option below. A visitor's words are personal data; at a shared entrance you are responsible for telling people.",
+              "call_transcripts": "Off by default. On, with the live transcript on: when a call ends, what was said is saved as text and JSON in the clip folder under transcripts, kept for the days set below. The file of a ring is named like the ring's picture and clip and lists them. This stores what people said: check the law where you live before you turn it on.",
               "transcript_days": "Older transcripts are deleted."
             }
           },
@@ -144,6 +146,9 @@
             "data": {
               "preview_on_ring": "Preview on ring",
               "preview_clip_seconds": "Preview clip in seconds (0: no clip)",
+              "record_answered": "Record a ring answered here, with sound",
+              "media_days": "Days to keep pictures, clips and recordings (0: the last 40 ring files)",
+              "auto_answer_seconds": "Answer a ring nobody took after (0: never)",
               "snapshot_on_ring": "Take a picture when somebody rings",
               "record_on_ring": "Record a clip when someone rings",
               "record_seconds": "Clip length in seconds",
@@ -151,7 +156,10 @@
             },
             "data_description": {
               "preview_on_ring": "On a ring from an entrance, Home Assistant joins the ring's call without answering and keeps the first picture as the camera's still and as a file. The wall monitor and the phones keep ringing. The ring holds the bus anyway.",
-              "preview_clip_seconds": "A short clip of the visitor, saved next to the picture as an MP4 that phone notifications can play.",
+              "preview_clip_seconds": "A clip of the visitor, saved next to the picture as an MP4 that phone notifications can play. It ends with the ring, at the latest after this time (at most 90 s).",
+              "record_answered": "Off by default. On: when Home Assistant answers a ring (the answer button, a notification, the talk card, the responder, the answer after a wait), picture and sound are recorded until the call ends, at most 3 minutes, next to the ring's clip as ring-time-call.mp4. This records what people say: check the law where you live before you turn it on.",
+              "media_days": "Older pictures, clips and recordings in the clip folder are deleted, checked every hour. 0 keeps the last 40 files of rings instead. Transcripts follow their own days.",
+              "auto_answer_seconds": "Off by default. Home Assistant answers a ring from an entrance that no other station took within this time, for example to record or transcribe it. A ring taken at the wall monitor has ended by then. Not while the responder mode is on: the responder answers by itself. Once answered here, the other stations stop ringing.",
               "snapshot_on_ring": "Off by default. The preview on ring already keeps a picture at no cost for the bus; this one places a call of our own after the ring.",
               "record_on_ring": "Off by default. On: after a ring that nobody answered here, a call of our own records a clip. That needs Live view without a ring, and holds the shared bus for the length of the clip.",
               "record_seconds": "Default 15. Each second is a second of call on the shared bus.",

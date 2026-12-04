@@ -82,7 +82,7 @@ is the one to use for reliable events.
 | Other inbound call (intercom, unknown tag) | inbound INVITE | upstream | any | Event `internal_call`. |
 | Call ended | RELEASE `0x000E` with a cause, or a timeout | upstream | any | Event `call_ended`. |
 | Missed call | call ended and Home Assistant did not answer | added | any | Event `missed_call`. A call taken at the wall monitor can show as missed. |
-| Answered elsewhere | RELEASE cause 10 | added | any | Cause 10 is documented for a wired monitor only. |
+| Answered elsewhere | RELEASE cause 10 | added | any | Seen on a wired monitor and on a 6741W. |
 | Answer a ring | echo INVITE, CAPABILITIES `0x0003`, answer `0x000C` | added | any | Manual button only. Never automatic. |
 | Hang up | RELEASE `0x000E` cause 0 | added | any | Manual button. Also when the last viewer of an answered call leaves. |
 | Decline a ring | RELEASE during an unanswered ring | not possible | | The panel answers "busy" (cause 8). |
@@ -115,12 +115,15 @@ is the one to use for reliable events.
 
 | Capability | Status | Notes |
 |---|---|---|
-| Ring preview: picture and clip without answering | added | On by default. |
+| Ring preview: picture and clip without answering | added | On by default. The clip can cover the whole ring, up to 90 s. |
+| Recording of a ring answered here, with sound | added | Opt-in. Until the call ends, at most 3 minutes. |
+| Retention of pictures, clips and recordings in days | added | Opt-in. Without it the last 40 ring files are kept. |
+| Answer a ring nobody took after a wait | added | Opt-in. Not while the responder mode is on. |
 | Assist satellite: announce, conversation, question | added | Inside a ring's call only. |
 | Quick replies | added | Buttons and an action. |
 | Responder mode | added | Off by default. Never opens a door; refused in code. |
 | Visitor classification from the picture | added | In the responder blueprint, through an AI task. |
-| Transcripts | added | Opt-in. Satellite conversations only. |
+| Transcripts | added | Opt-in. Satellite conversations, and with its own option each call's live transcript, named after the ring's files. |
 | Speaker identification | added, experimental | Opt-in, local service only. |
 | Releases of the entrance door by other flats | no evidence | Nothing known shows the monitor passing them on. The debug capture and `tools/capture_summary.py` settle it. |
 | Holding a door open | added | Releases repeated for up to 30 s. The command has no duration. |

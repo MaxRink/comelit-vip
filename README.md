@@ -27,7 +27,7 @@ Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
 [0.3.2](docs/upgrade-0.3.2.md), [0.3.3](docs/upgrade-0.3.3.md),
 [0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md),
 [0.3.7](docs/upgrade-0.3.7.md), [0.3.8](docs/upgrade-0.3.8.md),
-[0.3.9](docs/upgrade-0.3.9.md). There is no
+[0.3.9](docs/upgrade-0.3.9.md), [0.3.11](docs/upgrade-0.3.11.md). There is no
 note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11,
 nor for 0.3.10: it only declares two-way audio on the camera.
 
@@ -96,7 +96,7 @@ entrance call also carries the panel's name in `entrance`.
 | Event | Meaning |
 |---|---|
 | `answered` | Home Assistant answered: the **Answer** button, or a door button pressed during the ring. |
-| `answered_elsewhere` | The call ended with cause 10. A wired monitor showed that when the wall monitor took the call. Whether a 6741W sends it is not known. |
+| `answered_elsewhere` | The call ended with cause 10: the wall monitor or a phone took the call. Seen on a wired monitor and on a 6741W (2026-12, firmware 2.1.3, Kit mode). |
 | `missed_call` | The call ended and Home Assistant did not answer it, with any other cause. A call somebody took at the wall monitor shows up here if the panel does not say so. |
 | `call_ended` | Always, last. With `answered`, `duration` and `cause`. |
 
@@ -541,6 +541,7 @@ flat, under the key in the last column.
 | Talking and speech | Speech-to-text engine for the live transcript | the pipeline's | An `stt.*` entity. | `transcript_stt` |
 | Talking and speech | Allow a speech-to-text engine that is not local | off | Without it a cloud engine is refused. | `transcript_cloud_ok` |
 | Talking and speech | Keep transcripts of the satellite's conversations | off | Save the satellite's conversations as text. | `transcripts` |
+| Talking and speech | Keep a transcript file of each call | off | With the live transcript on: save each call's transcript as a file. See [Recording a ring](#recording-a-ring). | `call_transcripts` |
 | Talking and speech | Days to keep transcripts | 30 | 1 to 365. | `transcript_days` |
 | Advanced: talking and speech | Pause that ends an utterance | 500 ms | 300 to 1500. | `transcript_vad_ms` |
 | Advanced: talking and speech | Show interim text while somebody is still speaking | on | Transcribes a long utterance again every 1.5 s. | `transcript_interim` |
@@ -549,7 +550,10 @@ flat, under the key in the last column.
 | Door | Hold the door open | 0 s | See [Holding the door open](#holding-the-door-open). 0 to 30. | `door_hold_seconds` |
 | Door | Time between the releases of a hold | 3 s | 1 to 10. | `door_hold_interval` |
 | Ring | Preview on ring | on | Join a ring from an entrance without answering; keep its first picture. Also replies to the ring at once, which makes a door press quicker. | `preview_on_ring` |
-| Ring | Preview clip in seconds (0: no clip) | 5 | Length of the clip of a ring, 0 to 30. 0: picture only. | `preview_clip_seconds` |
+| Ring | Preview clip in seconds (0: no clip) | 5 | Longest clip of a ring, 0 to 90. The clip ends with the ring. 0: picture only. | `preview_clip_seconds` |
+| Ring | Record a ring answered here, with sound | off | Picture and sound of a ring that Home Assistant answers, until the call ends, at most 3 minutes. See [Recording a ring](#recording-a-ring). | `record_answered` |
+| Ring | Days to keep pictures, clips and recordings (0: the last 40 ring files) | 0 | 0 to 365. Deletes older files of the clip folder, checked every hour. 0: the last 40 ring files are kept, as before. | `media_days` |
+| Ring | Answer a ring nobody took after (0: never) | 0 s | 0 to 60. Answers a ring from an entrance that no other station took in this time. Not while the responder mode is on. | `auto_answer_seconds` |
 | Ring | Take a picture when somebody rings | off | Capture a still after the ring so the camera card shows the last visitor. Places a call; needs **Live view without a ring**. | `snapshot_on_ring` |
 | Ring | Record a clip when someone rings | off | Save a clip after the ring. Places a call; needs **Live view without a ring**. | `record_on_ring` |
 | Ring | Clip length in seconds | 15 | How long that clip runs, 5 to 120. | `record_seconds` |
@@ -610,7 +614,7 @@ times are from other people's measurements on a 6741W; yours may differ.
 | 0 s | `ring` event. The integration replies to the ring without answering. |
 | 1 s | It joins the ring's call and asks for video. An ffmpeg starts reading the relay. |
 | 2 to 4 s | The first key frame. The picture is saved as `ring-<time>.jpg` in the clip folder and becomes the camera's still. Event `ring_preview` with `stage: picture`, `snapshot`, `snapshot_url`, `first_frame_ms`. |
-| 7 to 9 s | The clip is done: `ring-<time>.mp4`, H.264 baseline, index in front, no sound. Event `ring_preview` with `stage: clip`, `video`, `video_url`. |
+| 7 to 9 s | With the default of 5 s the clip is done: `ring-<time>.mp4`, H.264 baseline, index in front, no sound. Event `ring_preview` with `stage: clip`, `video`, `video_url`. A longer clip (up to 90 s) ends with the ring. |
 | any time | **Answer**: the sound opens on the channels the preview already has. Nothing is set up again. If no sound comes within 4 s, the call is joined once more on fresh channels. |
 | end of the ring | The preview ends with it. A clip that was cut short is still a valid file. |
 
@@ -619,7 +623,49 @@ notifications take them. They are empty if the clip folder is not inside Home
 Assistant's local media folder.
 
 The preview never answers and never places a call. It does not count against
-the bus guard. The last 40 ring files are kept; older ones are deleted.
+the bus guard. The last 40 ring files are kept and older ones deleted, unless
+**Days to keep pictures, clips and recordings** is set: then the age decides.
+
+### Recording a ring
+
+Three options, each off by default, keep more of a ring. Each of them
+records or stores personal data of the people at the entrance: their
+picture, what they say, or both. Whether you may do that, for how long, and
+what you must tell them depends on the law where you live, and at a shared
+entrance on the other residents too. Check it before you switch anything on.
+
+- **Preview clip in seconds**: the clip of the preview runs until the ring
+  ends, at most this long (up to 90 s). Picture only. A 6741W sends no sound
+  before an answer.
+- **Record a ring answered here, with sound**: when Home Assistant answers a
+  ring (the answer button, a notification, the talk card, the responder,
+  the answer after a wait), an ffmpeg on the relay records picture and sound
+  until the call ends, at most 3 minutes, as `ring-<time>-call.mp4` next to
+  the ring's picture and clip. Event `call_recording` with `ring_id`,
+  `video` and `video_url`. The recording keeps the answered call up as a
+  viewer would, until the panel or a hang-up ends it.
+- **Keep a transcript file of each call** (with the live transcript on):
+  when a call ends, its turns are written to `transcripts/<date>/` in the
+  clip folder as `.txt` and `.json`. The file of a ring is named like the
+  ring's picture and clip (`ring-<time>.txt`) and lists the picture, the
+  clip and the recording. Event `call_transcript` with `ring_id`, `json`,
+  `text_file`. They are deleted after **Days to keep transcripts**.
+
+A ring taken at the wall monitor or in the Comelit app is never recorded
+with sound: the panel ends Home Assistant's part of it with cause 10
+(answered elsewhere), and the sound never starts. Only a ring answered in
+Home Assistant has sound. **Answer a ring nobody took after** answers a
+ring that nobody took in the time set, for example to record or transcribe
+it; the visitor hears nothing unless somebody talks. The other stations stop
+ringing once it answers. It does nothing while the responder mode is on.
+
+**Days to keep pictures, clips and recordings** deletes the stills, clips,
+recordings and grabbed videos in the clip folder that are older than that,
+at the start and every hour. Transcripts follow **Days to keep
+transcripts**. To keep the files on a NAS, add a network storage with the
+usage "Media" in Home Assistant (Settings > System > Storage) and set
+**Folder for clips** to a folder on it, for example
+`/media/<storage name>/comelit_vip`.
 
 The attribute `last_ring_timing` of `sensor.*_call`, and the diagnostics, hold
 the measured times of the last ring: `first_frame_ms`, `snapshot_ms`,
@@ -728,8 +774,9 @@ the satellite is saved under `transcripts/<date>/` in the clip folder, as
 the visitor, and each turn. They are deleted after 30 days (option). The
 action `comelit_vip.delete_transcripts` deletes all of them. The bus event
 `conversation_transcript` is fired after every conversation; it carries the
-text only if transcripts are on. Calls that you take yourself are never
-transcribed, and neither are calls taken at the wall monitor.
+text only if transcripts are on. Calls that you take yourself are kept as
+files only with **Keep a transcript file of each call**; calls taken at the
+wall monitor are never transcribed.
 
 **Who is speaking** (experimental, off by default). Home Assistant has nothing
 for telling voices apart, so the integration can ask a small service on your

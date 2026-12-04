@@ -29,9 +29,11 @@ from homeassistant.helpers.selector import (
 
 from .capture import DEFAULT_BUNDLE_HOURS, DEFAULT_MAX_MB, MAX_DAYS
 from .const import (
+    CONF_AUTO_ANSWER_SECONDS,
     CONF_CALL_BUDGET,
     CONF_CALL_COOLDOWN,
     CONF_CALL_COOLDOWN_MIN,
+    CONF_CALL_TRANSCRIPTS,
     CONF_CAPTURE_BUNDLE_HOURS,
     CONF_CAPTURE_DAYS,
     CONF_CAPTURE_MAX_MB,
@@ -47,12 +49,14 @@ from .const import (
     CONF_LIVE_VIEW_SOUND,
     CONF_LOG_LEVEL,
     CONF_LOG_SUBSYSTEMS,
+    CONF_MEDIA_DAYS,
     CONF_MONITOR_MODE,
     CONF_PREVIEW_CLIP_SECONDS,
     CONF_PREVIEW_ON_RING,
     CONF_PROBE_INTERVAL,
     CONF_QUICK_REPLIES,
     CONF_RECONNECT_MAX,
+    CONF_RECORD_ANSWERED,
     CONF_RECORD_ON_RING,
     CONF_RECORD_PATH,
     CONF_RECORD_SECONDS,
@@ -99,12 +103,14 @@ from .const import (
     DEFAULT_WEB_PASSWORD,
     DEFAULT_WEB_PORT,
     DOMAIN,
+    MAX_AUTO_ANSWER_SECONDS,
     MAX_CALL_BUDGET,
     MAX_CALL_COOLDOWN,
     MAX_CONVERSATION_SECONDS,
     MAX_DOOR_HOLD,
     MAX_KEEPALIVE_INTERVAL,
     MAX_LIVE_VIEW_SECONDS,
+    MAX_MEDIA_DAYS,
     MAX_PREVIEW_CLIP_SECONDS,
     MAX_PROBE_INTERVAL,
     MAX_RECONNECT_MAX,
@@ -331,6 +337,7 @@ SECTIONS: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
             CONF_TRANSCRIPT_STT,
             CONF_TRANSCRIPT_CLOUD_OK,
             CONF_TRANSCRIPTS,
+            CONF_CALL_TRANSCRIPTS,
             CONF_TRANSCRIPT_DAYS,
         ),
     ),
@@ -346,6 +353,9 @@ SECTIONS: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
         (
             CONF_PREVIEW_ON_RING,
             CONF_PREVIEW_CLIP_SECONDS,
+            CONF_RECORD_ANSWERED,
+            CONF_MEDIA_DAYS,
+            CONF_AUTO_ANSWER_SECONDS,
             CONF_SNAPSHOT_ON_RING,
             CONF_RECORD_ON_RING,
             CONF_RECORD_SECONDS,
@@ -373,6 +383,8 @@ SECTIONS: tuple[tuple[str, bool, tuple[str, ...]], ...] = (
     ),
 )
 _WHOLE = (
+    CONF_MEDIA_DAYS,
+    CONF_AUTO_ANSWER_SECONDS,
     CONF_RECORD_SECONDS,
     CONF_RTSP_PORT,
     CONF_PROBE_INTERVAL,
@@ -468,6 +480,15 @@ class ComelitVipOptionsFlow(OptionsFlow):
                     min=0, max=MAX_PREVIEW_CLIP_SECONDS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
                 )
             ),
+            vol.Optional(CONF_RECORD_ANSWERED, default=options.get(CONF_RECORD_ANSWERED, False)): BooleanSelector(),
+            vol.Optional(CONF_MEDIA_DAYS, default=options.get(CONF_MEDIA_DAYS, 0)): NumberSelector(
+                NumberSelectorConfig(min=0, max=MAX_MEDIA_DAYS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="d")
+            ),
+            vol.Optional(CONF_AUTO_ANSWER_SECONDS, default=options.get(CONF_AUTO_ANSWER_SECONDS, 0)): NumberSelector(
+                NumberSelectorConfig(
+                    min=0, max=MAX_AUTO_ANSWER_SECONDS, step=1, mode=NumberSelectorMode.BOX, unit_of_measurement="s"
+                )
+            ),
             # A default, not a suggestion: the form saved as it is shown keeps the replies.
             vol.Optional(CONF_QUICK_REPLIES, default=_replies_text(options)): TextSelector(TextSelectorConfig(multiline=True)),
             vol.Optional(CONF_DOOR_HOLD, default=options.get(CONF_DOOR_HOLD, 0)): NumberSelector(
@@ -520,6 +541,7 @@ class ComelitVipOptionsFlow(OptionsFlow):
             vol.Optional(CONF_TRANSCRIPT_INTERIM, default=options.get(CONF_TRANSCRIPT_INTERIM, True)): BooleanSelector(),
             vol.Optional(CONF_TRANSCRIPT_VAD, default=options.get(CONF_TRANSCRIPT_VAD, True)): BooleanSelector(),
             vol.Optional(CONF_TRANSCRIPTS, default=options.get(CONF_TRANSCRIPTS, False)): BooleanSelector(),
+            vol.Optional(CONF_CALL_TRANSCRIPTS, default=options.get(CONF_CALL_TRANSCRIPTS, False)): BooleanSelector(),
             vol.Optional(
                 CONF_TRANSCRIPT_DAYS, default=options.get(CONF_TRANSCRIPT_DAYS, DEFAULT_TRANSCRIPT_DAYS)
             ): NumberSelector(NumberSelectorConfig(min=1, max=365, step=1, mode=NumberSelectorMode.BOX)),

@@ -96,6 +96,7 @@
               "transcript_stt": "Motore di riconoscimento vocale per la trascrizione dal vivo",
               "transcript_cloud_ok": "Consenti un motore di riconoscimento vocale non locale",
               "transcripts": "Conserva le trascrizioni delle conversazioni del satellite",
+              "call_transcripts": "Conserva un file di trascrizione per ogni chiamata",
               "transcript_days": "Giorni di conservazione delle trascrizioni"
             },
             "data_description": {
@@ -106,7 +107,8 @@
               "live_transcript": "Spento: nulla di ciò che dice un visitatore viene trasformato in testo. Acceso: ogni volta che una chiamata ha l'audio aperto, l'audio dell'ingresso va al motore di riconoscimento vocale e il testo viene mostrato e conservato con la cronologia per i giorni impostati qui sotto. Questo elabora la voce di persone a un ingresso condiviso: informarle è tua responsabilità.",
               "transcript_stt": "Vuoto: il motore della pipeline Assist dell'ingresso. Si consiglia un motore locale.",
               "transcript_cloud_ok": "Solo con questa casella spuntata viene usato un motore che non risulta locale.",
-              "transcripts": "Spento: nulla di ciò che ha detto un visitatore viene messo per iscritto. Acceso: ogni conversazione del satellite Assist viene salvata come testo nella cartella dei video, sotto transcripts. Le chiamate a cui rispondi tu non vengono mai trascritte. Le parole di un visitatore sono dati personali: a un ingresso condiviso informare le persone è tua responsabilità.",
+              "transcripts": "Spento: nulla di ciò che ha detto un visitatore viene messo per iscritto. Acceso: ogni conversazione del satellite Assist viene salvata come testo nella cartella dei video, sotto transcripts. Le chiamate a cui rispondi tu vengono conservate solo con l'opzione sotto. Le parole di un visitatore sono dati personali: a un ingresso condiviso informare le persone è tua responsabilità.",
+              "call_transcripts": "Spento per impostazione predefinita. Acceso, con la trascrizione dal vivo attiva: alla fine di una chiamata ciò che è stato detto viene salvato come testo e JSON nella cartella dei video, sotto transcripts, per i giorni impostati sotto. Il file di una chiamata dal citofono porta il nome dell'immagine e del video della chiamata e li elenca. Così si conserva ciò che le persone dicono: verifica la legge del luogo in cui vivi prima di attivarlo.",
               "transcript_days": "Le trascrizioni più vecchie vengono eliminate."
             }
           },
@@ -144,6 +146,9 @@
             "data": {
               "preview_on_ring": "Anteprima alla chiamata",
               "preview_clip_seconds": "Video di anteprima in secondi (0: nessun video)",
+              "record_answered": "Registra con audio una chiamata risposta qui",
+              "media_days": "Giorni di conservazione di immagini, video e registrazioni (0: gli ultimi 40 file)",
+              "auto_answer_seconds": "Rispondi a una chiamata a cui nessuno ha risposto dopo (0: mai)",
               "snapshot_on_ring": "Scatta una foto quando qualcuno suona",
               "record_on_ring": "Registra un video quando qualcuno suona",
               "record_seconds": "Durata del video in secondi",
@@ -151,7 +156,10 @@
             },
             "data_description": {
               "preview_on_ring": "A una chiamata da un ingresso Home Assistant si unisce alla chiamata senza rispondere e conserva la prima immagine come istantanea della telecamera e come file. Il monitor a parete e i telefoni continuano a squillare. La chiamata occupa comunque il bus.",
-              "preview_clip_seconds": "Un breve video del visitatore, salvato accanto all'immagine come MP4 riproducibile nelle notifiche del telefono.",
+              "preview_clip_seconds": "Un video del visitatore, salvato accanto all'immagine come MP4 riproducibile nelle notifiche del telefono. Finisce con la chiamata, al più tardi dopo questo tempo (al massimo 90 s).",
+              "record_answered": "Spento per impostazione predefinita. Acceso: quando Home Assistant risponde a una chiamata (pulsante di risposta, notifica, scheda di conversazione, risponditore, risposta dopo un'attesa), immagine e audio vengono registrati fino alla fine della chiamata, al massimo 3 minuti, accanto al video della chiamata come ring-ora-call.mp4. Così si registra ciò che le persone dicono: verifica la legge del luogo in cui vivi prima di attivarlo.",
+              "media_days": "Immagini, video e registrazioni più vecchi nella cartella dei video vengono eliminati, con un controllo ogni ora. 0 conserva invece gli ultimi 40 file delle chiamate. Le trascrizioni seguono i propri giorni.",
+              "auto_answer_seconds": "Spento per impostazione predefinita. Home Assistant risponde a una chiamata da un ingresso a cui nessun'altra postazione ha risposto entro questo tempo, per esempio per registrarla o trascriverla. Una chiamata presa al monitor a parete a quel punto è già finita. Non con la modalità risponditore attiva: il risponditore risponde da solo. Una volta risposto qui, le altre postazioni smettono di squillare.",
               "snapshot_on_ring": "Spento per impostazione predefinita. L'anteprima alla chiamata conserva già un'immagine senza alcun costo per il bus; questa opzione avvia una chiamata di Home Assistant dopo che qualcuno ha suonato.",
               "record_on_ring": "Spento per impostazione predefinita. Acceso: dopo una chiamata a cui qui nessuno ha risposto, una chiamata di Home Assistant registra un video. Richiede Video dal vivo senza chiamata e occupa il bus condiviso per la durata del video.",
               "record_seconds": "Predefinito 15. Ogni secondo è un secondo di chiamata sul bus condiviso.",
