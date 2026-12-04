@@ -114,6 +114,7 @@ async def test_a_call_transcript_is_written_next_to_its_ring(hass, setup, panel,
     hub.ring_id = "abcd1234"
     hub.ring_files = {
         "ring_id": "abcd1234",
+        "name": "ring-20261204-125553",
         "snapshot": str(tmp_path / "comelit_vip" / "ring-20261204-125553.jpg"),
         "video": str(tmp_path / "comelit_vip" / "ring-20261204-125553.mp4"),
         "recording": str(tmp_path / "comelit_vip" / "ring-20261204-125553-call.mp4"),
@@ -252,3 +253,72 @@ async def test_auto_answer_leaves_the_ring_to_the_responder_or_is_off(hass, setu
     await asyncio.sleep(0.5)
 
     assert not panel.answered
+
+
+async def test_a_second_answer_records_nothing_again(hass, setup, panel):  # noqa: F811
+    hub = (await setup(**{CONF_RECORD_ANSWERED: True})).runtime_data
+    ffmpeg, events, hold = await _answer_and_record(hass, hub, panel)
+    await hub.async_answer()  # the dashboard button after a notification, say
+    hold.set()
+    await until(lambda: any(event["type"] == "call_recording" for event in events), passes=800)
+    await asyncio.sleep(0.2)
+
+    assert sum("aac" in args for args in ffmpeg) == 1
+    await hub.async_hang_up()
+
+
+async def test_the_sound_is_opened_once_whoever_asks(hass, setup, panel):  # noqa: F811
+    hub = (await setup()).runtime_data
+    hold = asyncio.Event()
+    _fake_ffmpeg(hub, panel, hold=hold)
+    hub.relay._clients.add(_Viewer())
+    await panel.ring()
+    await until(lambda: ENTRANCE in hub.snapshots)
+    call = hub.last_call
+    opened = []
+    real = call._voice_on
+
+    async def _count(conn, **kwargs):
+        opened.append(conn)
+        await real(conn, **kwargs)
+
+    call._voice_on = _count
+    await hub.session.answer(hub._ring())
+    await asyncio.gather(call.open_voice(), call.open_voice())
+
+    assert len(opened) == 1 and call.voice
+    hold.set()
+    await hub.async_hang_up()
+
+
+async def test_a_new_ring_during_the_end_of_a_transcript_keeps_its_own(hass, setup, tmp_path):
+    hub = (await setup(**{CONF_CALL_TRANSCRIPTS: True})).runtime_data
+    live = hub.transcript
+    live.enabled = True
+    live.begin("first", "ring")
+    live.add("visitor", "Hallo")
+    stall = asyncio.Event()
+
+    async def _slow() -> None:
+        await stall.wait()
+
+    live._task(_slow())
+    ending = asyncio.ensure_future(live.finish())
+    await asyncio.sleep(0.05)
+    live.begin("second", "ring")  # the next ring, while the first one is being finished
+    stall.set()
+    await ending
+
+    assert live.call_id == "second"
+    assert live.history[-1]["call_id"] == "first" and live.history[-1]["turns"][0]["text"] == "Hallo"
+
+
+def test_giving_back_a_hold_lets_the_call_go_idle():
+    from custom_components.comelit_vip.viper.rtsp import RtspRelay
+
+    relay = RtspRelay.__new__(RtspRelay)
+    relay.holds = 1
+    relay._clients = set()
+    relay._idle = asyncio.Event()
+    relay.release()
+    assert relay.holds == 0 and relay._idle.is_set()

@@ -658,6 +658,8 @@ Home Assistant has sound. **Answer a ring nobody took after** answers a
 ring that nobody took in the time set, for example to record or transcribe
 it; the visitor hears nothing unless somebody talks. The other stations stop
 ringing once it answers. It does nothing while the responder mode is on.
+It is meant for use with the recording or the live transcript: on its own it
+takes the ring from the other stations and nobody is on the call.
 
 **Days to keep pictures, clips and recordings** deletes the stills, clips,
 recordings and grabbed videos in the clip folder that are older than that,

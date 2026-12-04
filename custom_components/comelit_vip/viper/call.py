@@ -216,6 +216,7 @@ class VideoCall:
         self.video_requests = 0
         # Whether the sound is open. Only ever on a call that was answered.
         self.voice = False
+        self._voice_lock = asyncio.Lock()  # one opening of the sound at a time, whoever asks
         self.talk_received = 0
         self.talk_sent = 0
         self._talk_buffer = bytearray()
@@ -449,12 +450,13 @@ class VideoCall:
         own that was placed without sound; whether a panel takes the voice
         status that late is not certain.
         """
-        conn = self.inbound or self.conn
-        if conn is None or self.voice or self._closed or self.audio_handle is None:
-            return
-        if self.inbound is not None and not conn.answered:
-            return
-        await self._voice_on(conn)
+        async with self._voice_lock:
+            conn = self.inbound or self.conn
+            if conn is None or self.voice or self._closed or self.audio_handle is None:
+                return
+            if self.inbound is not None and not conn.answered:
+                return
+            await self._voice_on(conn)
 
     async def _voice_on(self, conn: CtpConnection, *, offered: bool = False, video: bool = True) -> None:
         """Audio request, the panel's own audio request, voice status on, audio request again, video request.

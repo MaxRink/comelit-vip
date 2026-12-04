@@ -1315,7 +1315,12 @@ class ComelitVipHub:
         stamp = event.received_at.strftime("%Y%m%d-%H%M%S")
         picture = directory / f"ring-{stamp}.jpg"
         clip = directory / f"ring-{stamp}.mp4" if self.preview_on_ring and self.preview_clip_seconds > 0 else None
-        self.ring_files = {"ring_id": self.ring_id, "snapshot": str(picture), "video": str(clip) if clip else None}
+        self.ring_files = {
+            "ring_id": self.ring_id,
+            "name": f"ring-{stamp}",
+            "snapshot": str(picture),
+            "video": str(clip) if clip else None,
+        }
         try:
             await self.hass.async_add_executor_job(_prepare_folder, directory, self.media_days)
             await self.relay.prepare(target)
@@ -1443,9 +1448,11 @@ class ComelitVipHub:
             _MEDIA.info("no recording of the call: %s is not a media folder or an allowed path", directory)
             return
         ring_id = self.ring_id
-        video = directory / f"ring-{event.received_at.strftime('%Y%m%d-%H%M%S')}-call.mp4"
-        if self.ring_files.get("ring_id") == ring_id:
-            self.ring_files["recording"] = str(video)
+        name = f"ring-{event.received_at.strftime('%Y%m%d-%H%M%S')}"
+        video = directory / f"{name}-call.mp4"
+        if self.ring_files.get("ring_id") != ring_id:  # no preview of this ring
+            self.ring_files = {"ring_id": ring_id, "name": name, "snapshot": None, "video": None}
+        self.ring_files["recording"] = str(video)
         self.relay.holds += 1
         try:
             try:
@@ -1453,6 +1460,7 @@ class ComelitVipHub:
                 await self.relay.prepare(target)
                 await self._voice_call(ring)
             except Exception as err:
+                self.ring_files["recording"] = None
                 _MEDIA.info("no recording of the call: %s", err)
                 return
             args = ["-rtsp_transport", "tcp", "-i", url, "-map", "0", "-t", str(CALL_RECORD_MAX_SECONDS)]
@@ -1462,8 +1470,10 @@ class ComelitVipHub:
                 [*args, "-y", str(video)], timeout=CALL_RECORD_MAX_SECONDS + RECORD_GRACE, capture=False
             )
         finally:
-            self.relay.holds -= 1
+            self.relay.release()
         if not await self.hass.async_add_executor_job(_size, video):
+            if self.ring_files.get("ring_id") == ring_id:
+                self.ring_files["recording"] = None
             _MEDIA.info("no recording of the call: %s", stderr.decode(errors="replace").strip()[:300] or "nothing arrived")
             return
         _MEDIA.info("saved the answered call as %s", video)
@@ -1475,9 +1485,9 @@ class ComelitVipHub:
             return
         name = f"{record['type']}-{record['at'][11:19].replace(':', '')}"
         if record["call_id"] == self.ring_files.get("ring_id"):
-            record = {**record, **self.ring_files}
+            record = {**record, **{key: value for key, value in self.ring_files.items() if key != "name"}}
             # Named as the ring's picture and clip: ring-<time> there, ring-<time> here.
-            name = Path(record["snapshot"]).stem
+            name = self.ring_files["name"]
         lines = [f"{record['type']} {record['call_id']}, {record['at']}"]
         lines += [f"{name}: {record[name]}" for name in ("snapshot", "video", "recording") if record.get(name)]
         lines += ["", *(f"{turn['t'][11:19]} {turn['who']}: {turn['text']}" for turn in record["turns"])]
@@ -1505,6 +1515,8 @@ class ComelitVipHub:
     async def async_sweep_media(self, _now: datetime | None = None) -> None:
         """Delete the recordings and transcripts older than the options keep them."""
         folder = Path(self.record_path)
+        if not await self.hass.async_add_executor_job(self.hass.config.is_allowed_path, str(folder)):
+            return
         try:
             gone = await self.hass.async_add_executor_job(_sweep, folder, self.media_days, self.transcript_days)
         except OSError as err:
@@ -2413,12 +2425,13 @@ class ComelitVipHub:
         loop = asyncio.get_running_loop()
         pressed = loop.time()
         async with self._ring_lock:
+            first = not ring.answered  # a second press answers nothing and records nothing again
             ring.keep = True  # an explicit answer: a door press no longer hangs up
             ring.answered_at = pressed
             await self.session.answer(ring)
             self._mark_answered(ring)
             self.ring_timing["answer_ms"] = round((loop.time() - pressed) * 1000)
-            if self.record_answered and self.relay is not None:
+            if first and self.record_answered and self.relay is not None:
                 self._spawn(self._record_answered(ring), "comelit_vip.record_answered")
             # A preview may be running: the ring was joined when it started.
             # Its channels are kept and the sound is opened on them, so the
@@ -2567,7 +2580,7 @@ class ComelitVipHub:
                 said, seconds = await self._play(call, alaw, ring.ended)
                 _SATELLITE.info("said %.1f s of %.1f s at %s, started by %s", said, seconds, target, by)
             finally:
-                self.relay.holds -= 1
+                self.relay.release()
         return self._said(said, seconds, answered_for_this, text, "ring")
 
     async def _say_live(self, alaw: bytes | AsyncIterator[bytes], by: str, text: str | None) -> dict:
@@ -2941,7 +2954,7 @@ class ComelitVipHub:
         except Exception as err:
             if self._live_hold:
                 self._live_hold = False
-                self.relay.holds -= 1
+                self.relay.release()
             self._armed_until = 0.0
             if isinstance(err, ViperRefusedError) and self.mode == MODE_BUILDING:
                 raise ViperError(
@@ -3128,7 +3141,7 @@ class ComelitVipHub:
             self._live_timer = None
         if self._live_hold and self.relay is not None:
             self._live_hold = False
-            self.relay.holds -= 1
+            self.relay.release()
         if live is None:
             return
         call = self.last_call
