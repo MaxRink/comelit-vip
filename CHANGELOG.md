@@ -2,6 +2,16 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## Unreleased
+
+### Added
+
+- The entrance camera declares two-way audio (Home Assistant 2026.11 or
+  newer). With the Labs feature "Two-way audio" on and Home Assistant opened
+  over HTTPS, the built-in camera player shows a talk button. The microphone
+  goes through Home Assistant's go2rtc to the relay's ONVIF backchannel, the
+  same path the WebRTC Camera card uses. Older releases are unchanged.
+
 ## 0.3.9 - 2026-12-02
 
 The measurements of 2026-12-02 on the 6741W, written down, and two things

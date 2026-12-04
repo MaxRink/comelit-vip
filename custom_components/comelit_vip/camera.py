@@ -5,6 +5,11 @@ from __future__ import annotations
 import logging
 
 from homeassistant.components.camera import Camera, CameraEntityFeature
+
+try:
+    from homeassistant.components.camera import CameraEntityCapabilities
+except ImportError:  # Home Assistant before 2026.11 has no two-way audio
+    CameraEntityCapabilities = None
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -43,6 +48,12 @@ class ComelitVipCamera(ComelitVipEntity, Camera):
         ComelitVipEntity.__init__(self, hub, f"camera_{address}")
         Camera.__init__(self)
         self.address = address
+        if CameraEntityCapabilities is not None:
+            # The relay offers an ONVIF backchannel (track 2), so the WebRTC
+            # player of Home Assistant can send the microphone through go2rtc.
+            # Home Assistant shows the talk button only with the Labs feature
+            # "Two-way audio" on and over HTTPS.
+            self._attr_camera_entity_capabilities = CameraEntityCapabilities(two_way_audio=True)
         if only:
             self._attr_translation_key = "entrance"
         else:

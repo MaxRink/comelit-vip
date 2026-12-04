@@ -150,6 +150,16 @@ async def test_still_picture_is_a_placeholder_and_places_no_call(hass, off, pane
     assert panel.calls == 0
 
 
+async def test_camera_declares_two_way_audio(hass, off):
+    """The relay has a backchannel, so the camera says it can talk back (Home Assistant 2026.11+)."""
+    camera_mod = pytest.importorskip("homeassistant.components.camera")
+    if not hasattr(camera_mod, "CameraEntityCapabilities"):
+        pytest.skip("Home Assistant before 2026.11 has no two-way audio")
+    entity = hass.data[camera_mod.DATA_COMPONENT].get_entity(_entity(hass, "camera", f"camera_{ENTRANCE}"))
+
+    assert entity.camera_entity_capabilities.two_way_audio is True
+
+
 # ---------------------------------------------------------- when switched on
 async def test_stream_alone_still_places_no_call(on, panel):
     with pytest.raises(RelayClosedError):

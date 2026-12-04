@@ -43,9 +43,12 @@ entrance panel == Simplebus ==> monitor ==Wi-Fi, TCP 64100==> this integration
    That also holds inside the companion app. Open Home Assistant through its
    `https://` address. On plain `http://` you can see and hear, but not talk.
 2. **WebRTC.** HLS carries no microphone and drops this sound format.
-3. **A card with a microphone.** At the time of writing the built-in camera
-   player of Home Assistant only receives. A card that sends the microphone
-   through go2rtc is needed, for example the WebRTC Camera custom card.
+3. **A player with a microphone.** From Home Assistant 2026.11 the camera
+   declares two-way audio. Turn on the Labs feature **Two-way audio**
+   (Settings, System, Labs). The built-in camera player then shows a talk
+   button and sends the microphone through Home Assistant's own go2rtc. On an
+   older Home Assistant, or without the Labs feature, use a card that sends
+   the microphone through go2rtc, for example the WebRTC Camera custom card.
 
 ## go2rtc
 
