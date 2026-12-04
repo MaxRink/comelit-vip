@@ -1,6 +1,6 @@
 # Two-way talk with go2rtc and WebRTC
 
-Version 0.3.7, 2026-12-01. Describes the integration as of 0.3.6.
+Version 0.3.10, 2026-12-04. Describes the integration as of 0.3.10.
 
 How to see a visitor, hear them and talk back from the Home Assistant app.
 
@@ -43,19 +43,30 @@ entrance panel == Simplebus ==> monitor ==Wi-Fi, TCP 64100==> this integration
    That also holds inside the companion app. Open Home Assistant through its
    `https://` address. On plain `http://` you can see and hear, but not talk.
 2. **WebRTC.** HLS carries no microphone and drops this sound format.
-3. **A card with a microphone.** At the time of writing the built-in camera
-   player of Home Assistant only receives. A card that sends the microphone
-   through go2rtc is needed, for example the WebRTC Camera custom card.
+3. **A player with a microphone.** On Home Assistant 2026.11 or newer the
+   camera declares two-way audio. From Home Assistant 2026.12, with the Labs
+   feature **Two-way audio** on (Settings, System, Labs), the built-in camera
+   player shows a talk button and sends the microphone through Home
+   Assistant's own go2rtc. On Home Assistant 2026.11 or older, or without the
+   Labs feature, use a card that sends the microphone through go2rtc, for
+   example the WebRTC Camera custom card.
+4. **No orientation on the camera.** Leave the camera's orientation (in the
+   entity settings) on its default. Any other orientation makes Home
+   Assistant's go2rtc re-encode the stream through FFmpeg, and that path has
+   no backchannel: the talk button still shows, but the entrance hears
+   nothing.
 
 ## go2rtc
 
 ### Home Assistant's built-in go2rtc
 
-Nothing to configure for watching and listening. The camera entity hands its
-stream to it. Its own RTSP port is 18554, so it does not clash with the relay
-on 8554.
+Nothing to configure. The camera entity hands its stream to it, and with the
+Labs feature **Two-way audio** on, the built-in camera player (for example the
+more-info dialog of the camera) shows a talk button. Its own RTSP port is
+18554, so it does not clash with the relay on 8554.
 
-For the microphone use a card that talks to go2rtc and give it the relay URL:
+Without the Labs feature, or on Home Assistant 2026.11 or older, use a card
+that talks to go2rtc and give it the relay URL:
 
 ```yaml
 type: custom:webrtc-camera
