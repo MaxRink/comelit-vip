@@ -2473,7 +2473,6 @@ class ComelitVipHub:
 
     async def async_answer(self, by: str | None = None) -> None:
         """Answer the ring from an entrance. Only ever called for an explicit press; ``by`` says whose."""
-        self._answer_by = by
         await self._ensure_link()
         ring = self._ring()
         if ring is None or ring.event is None:
@@ -2486,8 +2485,12 @@ class ComelitVipHub:
             first = not ring.answered  # a second press answers nothing and records nothing again
             ring.keep = True  # an explicit answer: a door press no longer hangs up
             ring.answered_at = pressed
-            await self.session.answer(ring)
-            self._mark_answered(ring)
+            self._answer_by = by
+            try:
+                await self.session.answer(ring)
+                self._mark_answered(ring)
+            finally:
+                self._answer_by = None
             self.ring_timing["answer_ms"] = round((loop.time() - pressed) * 1000)
             if first and self.record_answered and self.relay is not None:
                 self._spawn(self._record_answered(ring), "comelit_vip.record_answered")

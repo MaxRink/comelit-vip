@@ -136,9 +136,7 @@ class CallActivity:
         cause, ring_id, seconds = data.get("cause"), data.get("ring_id"), data.get("duration") or 0
         base = {"ring_id": ring_id, "cause": cause, "reason": data.get("reason"), "seconds": seconds}
         if data.get("call_type") != "ring":
-            if self.holder in (HOLDER_RINGING, HOLDER_HERE):
-                self._hold(HOLDER_NOBODY, "the call ended")
-            return
+            return  # the bell at the flat door, an internal call: nothing of the entrance's call changes
         if data.get("answered"):
             if cause == CAUSE_ANSWERED_ELSEWHERE:
                 self._hold(HOLDER_ELSEWHERE, "another station took over the call", ring_id)
