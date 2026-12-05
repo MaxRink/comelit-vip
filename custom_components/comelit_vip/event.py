@@ -7,6 +7,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ComelitVipEntry
+from .activity import ACTIVITY_TYPES
 from .const import EVENT_PANEL_WOKE, EVENT_TYPES, EVENT_VIDEO_GRABBED, PANEL_MESSAGE_TYPES
 from .entity import ComelitVipEntity
 from .hub import ComelitVipHub
@@ -19,7 +20,12 @@ async def async_setup_entry(
 ) -> None:
     """Set up the doorbell event entity."""
     hub = entry.runtime_data
-    entities: list[EventEntity] = [ComelitVipDoorbell(hub), ComelitVipPanelWoke(hub), ComelitVipPanelMessage(hub)]
+    entities: list[EventEntity] = [
+        ComelitVipDoorbell(hub),
+        ComelitVipCallActivity(hub),
+        ComelitVipPanelWoke(hub),
+        ComelitVipPanelMessage(hub),
+    ]
     if hub.relay is not None:
         entities.append(ComelitVipVideoGrabbed(hub))
     async_add_entities(entities)
@@ -47,6 +53,24 @@ class ComelitVipDoorbell(ComelitVipEntity, EventEntity):
             return
         self._trigger_event(event_type, {k: v for k, v in data.items() if k != "type"})
         self.async_write_ha_state()
+
+
+class ComelitVipCallActivity(ComelitVipEntity, EventEntity):
+    """Everything that happens to a call, here and, as far as the panel tells, at the other stations."""
+
+    _attr_event_types = ACTIVITY_TYPES
+    _attr_translation_key = "call_activity"
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "call_activity")
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind == "connection":
+            self.async_write_ha_state()
+        elif kind == "activity":
+            self._trigger_event(data["type"], {k: v for k, v in data.items() if k != "type"})
+            self.async_write_ha_state()
 
 
 class ComelitVipVideoGrabbed(ComelitVipEntity, EventEntity):

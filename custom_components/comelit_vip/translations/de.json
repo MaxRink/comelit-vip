@@ -260,6 +260,30 @@
         },
         "name": "Türklingel"
       },
+      "call_activity": {
+        "name": "Anrufverlauf",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Klingeln",
+              "floor_call": "Klingel an der Wohnungstür",
+              "answered": "In Home Assistant angenommen",
+              "answered_elsewhere": "An anderer Station angenommen",
+              "taken_over": "Von anderer Station übernommen",
+              "ended_elsewhere": "Beendet, bevor hier angenommen wurde",
+              "missed": "Verpasst",
+              "hung_up": "Aufgelegt",
+              "live_view_started": "Live-Ansicht gestartet",
+              "live_view_ended": "Live-Ansicht beendet",
+              "no_sound": "Kein Ton",
+              "door_opened": "Tür freigegeben",
+              "door_refused": "Türfreigabe abgelehnt",
+              "door_elsewhere": "Türmeldung vom Gerät",
+              "action_failed": "Befehl fehlgeschlagen"
+            }
+          }
+        }
+      },
       "video_grabbed": {
         "name": "Video aufgenommen",
         "state_attributes": {
@@ -349,6 +373,16 @@
           "idle": "Ruhe",
           "ringing": "Klingelt",
           "answered": "Im Gespräch",
+          "live_view": "Live-Ansicht"
+        }
+      },
+      "call_holder": {
+        "name": "Wer hat das Gespräch",
+        "state": {
+          "nobody": "Niemand",
+          "ringing": "Es klingelt",
+          "home_assistant": "Home Assistant",
+          "elsewhere": "Andere Station",
           "live_view": "Live-Ansicht"
         }
       },

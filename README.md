@@ -27,7 +27,8 @@ Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
 [0.3.2](docs/upgrade-0.3.2.md), [0.3.3](docs/upgrade-0.3.3.md),
 [0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md),
 [0.3.7](docs/upgrade-0.3.7.md), [0.3.8](docs/upgrade-0.3.8.md),
-[0.3.9](docs/upgrade-0.3.9.md), [0.3.11](docs/upgrade-0.3.11.md). There is no
+[0.3.9](docs/upgrade-0.3.9.md), [0.3.11](docs/upgrade-0.3.11.md),
+[0.3.12](docs/upgrade-0.3.12.md). There is no
 note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11,
 nor for 0.3.10: it only declares two-way audio on the camera.
 
@@ -625,6 +626,46 @@ Assistant's local media folder.
 The preview never answers and never places a call. It does not count against
 the bus guard. The last 40 ring files are kept and older ones deleted, unless
 **Days to keep pictures, clips and recordings** is set: then the age decides.
+
+### Who holds the call, and what happened
+
+Only one station holds a call: Home Assistant, the wall monitor, or another
+app. `sensor.*_call_holder` says which, as far as the panel tells:
+
+| State | Meaning |
+|---|---|
+| `nobody` | No call. |
+| `ringing` | A visitor rings and nobody has answered. |
+| `home_assistant` | Home Assistant answered (button, notification, quick reply, responder, auto-answer). |
+| `elsewhere` | The wall monitor or another app took the ring, or took over a call Home Assistant had. Home Assistant gets no sound now; a live view shows a picture only, and a door release can be refused as busy. |
+| `live_view` | A live view of Home Assistant's own. |
+
+The panel does not say when another station hangs up, so `elsewhere` is
+kept for 90 s, or until the next ring. A door release refused as busy sets
+it again. Attributes: `since`, `reason`, `until`, `ring_id`, and `recent`,
+the last 30 entries of the timeline, newest first.
+
+`event.*_call_activity` fires for each entry of the timeline, and the bus
+gets `comelit_vip_activity` with the same data (plus `call_holder` when the
+holder changes). The types:
+
+| Type | When |
+|---|---|
+| `ring`, `floor_call` | A ring at the entrance, the bell at the flat door. |
+| `answered` | Home Assistant answered; `by` says who or what. |
+| `answered_elsewhere` | Another station took the ring (cause 10). |
+| `taken_over` | Another station took over a call Home Assistant had answered (cause 10). |
+| `hung_up` | A call answered here ended; `side` is `home_assistant` (with `by`) or `other`. |
+| `ended_elsewhere` | A ring ended before an answer here, with cause 0, sooner than the panel gives up: another station or the entrance ended it. |
+| `missed` | Nobody answered; the panel gave up. |
+| `live_view_started`, `live_view_ended` | A live view of our own. Started while another station holds the entrance, it carries a `reason`: picture only. |
+| `no_sound` | A call that should have sound has none 10 s after the answer or the start. |
+| `door_opened`, `door_refused` | A door release from Home Assistant, with `by`; refused with the panel's reason. |
+| `door_elsewhere` | A door message the panel sent about another station, when it sends one. Display only. |
+| `action_failed` | An answer, hang-up, quick reply, live view or action that failed, with `reason` and `by`. |
+
+The dashboard views in `docs/` show the holder in the status line, and a
+"Verlauf" card renders `recent`. The HA logbook lists the event entity.
 
 ### Recording a ring
 

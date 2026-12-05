@@ -204,6 +204,8 @@ CALL_LIVE_VIEW: Final = "live_view"
 CALL_STATES: Final = [CALL_IDLE, CALL_RINGING, CALL_ANSWERED, CALL_LIVE_VIEW]
 
 BUS_EVENT: Final = f"{DOMAIN}_event"
+# Every entry of the call timeline, and every change of who holds the call (type call_holder).
+ACTIVITY_EVENT: Final = f"{DOMAIN}_activity"
 # Messages of the panel outside a call, by opcode. No layout of their bodies is known: an event carries the hex.
 PANEL_MESSAGES: Final = {
     0x0035: "door_status",

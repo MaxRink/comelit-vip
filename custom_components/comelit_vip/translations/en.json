@@ -260,6 +260,30 @@
         },
         "name": "Doorbell"
       },
+      "call_activity": {
+        "name": "Call activity",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Ring",
+              "floor_call": "Bell at the flat door",
+              "answered": "Answered in Home Assistant",
+              "answered_elsewhere": "Answered at another station",
+              "taken_over": "Taken over by another station",
+              "ended_elsewhere": "Ended before an answer here",
+              "missed": "Missed",
+              "hung_up": "Hung up",
+              "live_view_started": "Live view started",
+              "live_view_ended": "Live view ended",
+              "no_sound": "No sound",
+              "door_opened": "Door released",
+              "door_refused": "Door release refused",
+              "door_elsewhere": "Door message from the panel",
+              "action_failed": "Command failed"
+            }
+          }
+        }
+      },
       "video_grabbed": {
         "name": "Video grabbed",
         "state_attributes": {
@@ -349,6 +373,16 @@
           "idle": "Idle",
           "ringing": "Ringing",
           "answered": "Answered",
+          "live_view": "Live view"
+        }
+      },
+      "call_holder": {
+        "name": "Who holds the call",
+        "state": {
+          "nobody": "Nobody",
+          "ringing": "Ringing",
+          "home_assistant": "Home Assistant",
+          "elsewhere": "Another station",
           "live_view": "Live view"
         }
       },

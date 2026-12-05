@@ -200,9 +200,11 @@ class ComelitVipLiveViewSwitch(ComelitVipEntity, SwitchEntity):
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Call the entrance."""
+        by = await async_initiator(self.hass, self._context, "the live view switch")
         try:
-            await self.hub.async_live_view_on(await async_initiator(self.hass, self._context, "the live view switch"))
+            await self.hub.async_live_view_on(by)
         except ViperError as err:
+            self.hub.report_failure("live_view", err, by)
             raise HomeAssistantError(f"no live view: {err}") from err
 
     async def async_turn_off(self, **kwargs: Any) -> None:

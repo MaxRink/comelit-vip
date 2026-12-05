@@ -14,6 +14,9 @@
       },
       "panel_woke": {
         "default": "mdi:sleep-off"
+      },
+      "call_activity": {
+        "default": "mdi:timeline-clock-outline"
       }
     },
     "button": {
@@ -72,6 +75,16 @@
       },
       "debug_capture": {
         "default": "mdi:harddisk"
+      },
+      "call_holder": {
+        "default": "mdi:phone-in-talk",
+        "state": {
+          "nobody": "mdi:phone-hangup",
+          "ringing": "mdi:bell-ring",
+          "home_assistant": "mdi:home-assistant",
+          "elsewhere": "mdi:phone-forward",
+          "live_view": "mdi:cctv"
+        }
       }
     },
     "binary_sensor": {

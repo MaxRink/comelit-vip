@@ -127,6 +127,7 @@ async def test_ring_notification_updates_one_notification_and_routes_taps(hass):
         ({"answered": False, "cause": 0}, "Niemand hat geöffnet."),
         ({"answered": False, "cause": 10}, "Am Monitor angenommen."),
         ({"answered": True, "cause": 0}, "Gespräch beendet."),
+        ({"answered": True, "cause": 10}, "Von einer anderen Station übernommen."),
     ],
 )
 async def test_the_end_of_a_ring_says_how_it_ended(hass, end, message):
@@ -267,3 +268,24 @@ async def test_responder_waits_and_then_starts_the_conversation_only_if_still_ri
     assert started[0].data["entity_id"] == ["assist_satellite.entrance"]
     assert started[0].data["extra_system_prompt"].startswith("Be brief.")
     assert "looks like" not in started[0].data["extra_system_prompt"]  # no classification asked for
+
+
+@pytest.mark.parametrize(("switch", "hour", "quiet"), [("on", 23, False), ("off", 23, True), ("off", 12, False)])
+async def test_the_sound_at_night_follows_its_switch(hass, freezer, switch, hour, quiet):
+    from homeassistant.util import dt as dt_util
+
+    hass.states.async_set("input_boolean.ring_at_night", switch)
+    sent = async_mock_service(hass, "notify", "mobile_app_phone")
+    await _automation(
+        hass,
+        "ring_notification.yaml",
+        {"notify_devices": [await _phone(hass)], "night_sound": "input_boolean.ring_at_night"},
+    )
+    freezer.move_to(dt_util.now().replace(hour=hour, minute=30))
+    await _fire(hass, {"type": "ring", **PP})
+
+    data = sent[0].data["data"]
+    if quiet:
+        assert data["push"] == {"interruption-level": "passive"} and data["importance"] == "low"
+    else:
+        assert data["push"] == {"interruption-level": "time-sensitive"} and data["importance"] == "high"

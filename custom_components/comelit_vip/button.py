@@ -243,9 +243,11 @@ class ComelitVipAnswerButton(ComelitVipEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Press the button."""
+        by = await async_initiator(self.hass, self._context, "the answer button")
         try:
-            await self.hub.async_answer()
+            await self.hub.async_answer(by=by)
         except ViperError as err:
+            self.hub.report_failure("answer", err, by)
             raise HomeAssistantError(f"could not answer: {err}") from err
 
 
@@ -260,9 +262,11 @@ class ComelitVipHangUpButton(ComelitVipEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Press the button."""
+        by = await async_initiator(self.hass, self._context, "the hang-up button")
         try:
-            await self.hub.async_hang_up()
+            await self.hub.async_hang_up(by=by)
         except ViperError as err:
+            self.hub.report_failure("hang_up", err, by)
             raise HomeAssistantError(f"could not hang up: {err}") from err
 
 
@@ -280,10 +284,11 @@ class ComelitVipQuickReplyButton(ComelitVipEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         """Press the button."""
+        by = await async_initiator(self.hass, self._context, f"the quick reply {self._number} button")
         try:
-            by = await async_initiator(self.hass, self._context, f"the quick reply {self._number} button")
             await self.hub.async_quick_reply(self._number, by=by)
         except ViperError as err:
+            self.hub.report_failure("quick_reply", err, by)
             raise HomeAssistantError(f"nothing was said: {err}") from err
 
 

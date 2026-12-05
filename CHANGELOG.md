@@ -2,6 +2,34 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.12 - 2026-12-05
+
+Who holds the call, and everything that happens to it, in one timeline. No
+command changes on the wire. See `docs/upgrade-0.3.12.md`.
+
+### Added
+
+- `sensor.*_call_holder`: nobody, ringing, Home Assistant, another station,
+  or a live view. "Another station" follows cause 10 and a door release
+  refused as busy, and is kept for 90 s, since the panel does not say when
+  the other station hangs up. Attribute `recent`: the timeline.
+- `event.*_call_activity` and the bus event `comelit_vip_activity`: ring,
+  answered (with who), answered elsewhere, taken over, hung up (which side,
+  who), ended elsewhere, missed, live view started and ended, no sound, door
+  released or refused, door messages of the panel, failed commands.
+- No silent line: a call that should have sound and has none after 10 s is
+  reported (`no_sound`), with the likely reason when another station holds
+  the entrance.
+- The ring notification blueprint: optional switch for the sound at night
+  (inputs `night_sound`, `night_start`, `night_end`); and the end of a call
+  taken over by another station is said as such.
+- The example views show the holder in the status line and a "Verlauf" card.
+
+### Changed
+
+- `answered` on `comelit_vip_event` carries `ring_id` and `by`;
+  `call_ended` carries `hung_up_here` and `hung_up_by`.
+
 ## 0.3.11 - 2026-12-04
 
 Keeping more of a ring, each part an option that is off by default. Nothing
