@@ -148,6 +148,9 @@ async def test_door_releases_and_a_busy_panel(hass, entry):
     )
     assert _types(hub)[-1] == "door_refused"
     assert hub.activity.holder == "elsewhere"  # busy, and not with us
+    assert hub.activity.recent[-1]["holder"] == "elsewhere"
+    await hass.async_block_till_done()
+    assert hass.states.get(_entity(hass, "sensor", "call_holder")).state == "elsewhere"
     hub.activity.note({"type": "open_door_request", "source": "SB000002"})
     assert hub.activity.recent[-1] == {**hub.activity.recent[-1], "type": "door_elsewhere", "message": "open_door_request"}
 
@@ -160,6 +163,8 @@ async def test_another_station_is_taken_to_hang_up_after_a_while(hass, entry, mo
     await asyncio.sleep(0.4)
     await hass.async_block_till_done()
     assert hub.activity.holder == "nobody"
+    state = hass.states.get(_entity(hass, "sensor", "call_holder"))
+    assert state.state == "nobody" and state.attributes["until"] is None
 
 
 def test_every_type_and_holder_is_translated():
@@ -172,3 +177,77 @@ def test_every_type_and_holder_is_translated():
         assert set(strings["sensor"]["call_holder"]["state"]) == set(HOLDERS)
         assert set(strings["event"]["call_activity"]["state_attributes"]["event_type"]["state"]) == set(ACTIVITY_TYPES)
     assert CallActivity.__doc__
+
+
+async def test_a_busy_panel_right_after_our_own_call_says_nothing_about_others(hass, entry):
+    hub = entry.runtime_data
+    hub._teardown_until = hass.loop.time() + 60
+    hub.activity.note({"type": "door_released", "ok": False, "by_name": "Max", "error": "busy (cause 8)"})
+    assert _types(hub)[-1] == "door_refused" and hub.activity.holder == "nobody"
+
+
+async def test_home_assistant_hanging_up_by_itself_is_its_own_side(hass, entry, panel, monkeypatch):  # noqa: F811
+    monkeypatch.setattr("custom_components.comelit_vip.hub.RING_VIEW_GRACE", 0.05)
+    monkeypatch.setattr("custom_components.comelit_vip.hub.ANSWER_VIEW_GRACE", 0.05)
+    hub = entry.runtime_data
+    await panel.ring()
+    await until(lambda: hub.activity.holder == "ringing")
+    await hub.async_answer(by="test")
+    hub._ring_view_closed(hub._ring())  # nobody watches: Home Assistant hangs up
+    await until(lambda: "hung_up" in _types(hub), passes=800)
+    hung = hub.activity.recent[-1]
+    assert hung["side"] == "home_assistant" and "nobody watched" in hung["by"]
+
+
+async def test_a_failed_hang_up_and_a_floor_call_leave_no_wrong_note(hass, entry, panel):  # noqa: F811
+    from custom_components.comelit_vip.viper.session import ViperError
+
+    hub = entry.runtime_data
+    await panel.ring()
+    await until(lambda: hub.activity.holder == "ringing")
+    await hub.async_answer(by="test")
+
+    async def _refuse(ring):
+        raise ViperError("the link is down")
+
+    real, hub.session.hang_up = hub.session.hang_up, _refuse
+    with pytest.raises(ViperError):
+        await hub.async_hang_up(by="Max")
+    assert hub._hung_up is None
+    hub.session.hang_up = real
+
+    hub._hung_up = (4711, "someone")
+    floor = await panel.ring(tag=b"FF")
+    await panel.release(floor, 0)
+    await asyncio.sleep(0.2)
+    assert hub._hung_up == (4711, "someone")  # only its own call takes the note
+
+
+async def test_the_sound_watcher_of_a_live_view_speaks_for_that_call_only(hass, entry):
+    hub = entry.runtime_data
+
+    class _Call:
+        def __init__(self) -> None:
+            self.done = asyncio.Event()
+            self.first_audio_at = None
+            self.inbound = None
+
+    earlier, later = _Call(), _Call()
+    hub.last_call, hub._live = later, {"by": "test"}
+    await hub._watch_sound(None, "live_view", earlier)
+    await hass.async_block_till_done()
+    assert "no_sound" not in _types(hub)
+    await hub._watch_sound(None, "live_view", later)
+    await hass.async_block_till_done()
+    assert _types(hub)[-1] == "no_sound"
+    hub._live = None
+
+
+async def test_a_late_end_of_an_older_ring_leaves_the_newer_one(hass, entry):
+    hub = entry.runtime_data
+    hub.activity.note({"type": "ring", "ring_id": "new"})
+    hub.activity.note(
+        {"type": "call_ended", "call_type": "ring", "ring_id": "old", "answered": False, "cause": 0, "duration": 5}
+    )
+    assert hub.activity.holder == "ringing" and hub.activity.ring_id == "new"
+    assert _types(hub)[-1] == "ended_elsewhere"

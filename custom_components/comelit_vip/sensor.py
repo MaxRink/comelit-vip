@@ -127,7 +127,7 @@ class ComelitVipCallHolder(ComelitVipEntity, SensorEntity):
         }
 
     def _handle_hub_event(self, kind: str, data: dict) -> None:
-        if kind in ("activity", "event", "connection"):
+        if kind in ("activity", "holder", "event", "connection"):
             self.async_write_ha_state()
 
 

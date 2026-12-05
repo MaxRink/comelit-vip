@@ -73,15 +73,19 @@ class CallActivity:
         if holder == HOLDER_ELSEWHERE:
             self.until = datetime.now(UTC) + timedelta(seconds=ELSEWHERE_HOLD)
             self._timer = self.hub._spawn(self._elsewhere_over(), "comelit_vip.elsewhere")
-        if holder == self.holder and reason == self.reason:
-            return
-        previous, self.holder, self.reason = self.holder, holder, reason
-        self.since = datetime.now(UTC)
-        if ring_id is not None or holder in (HOLDER_NOBODY, HOLDER_LIVE):
-            self.ring_id = ring_id
-        self.hub.fire_activity(
-            {"type": "call_holder", "holder": holder, "previous": previous, "reason": reason, "ring_id": self.ring_id}
-        )
+        changed = holder != self.holder or reason != self.reason
+        previous = self.holder
+        if changed:
+            self.holder, self.reason = holder, reason
+            self.since = datetime.now(UTC)
+            if ring_id is not None or holder in (HOLDER_NOBODY, HOLDER_LIVE):
+                self.ring_id = ring_id
+        # Also a refresh (a new "until"): the sensor shows it. Not "activity": that is the event entity's.
+        self.hub._notify("holder", {"holder": holder})
+        if changed:
+            self.hub.fire_activity(
+                {"type": "call_holder", "holder": holder, "previous": previous, "reason": reason, "ring_id": self.ring_id}
+            )
 
     async def _elsewhere_over(self) -> None:
         await asyncio.sleep(ELSEWHERE_HOLD)
@@ -137,18 +141,22 @@ class CallActivity:
         base = {"ring_id": ring_id, "cause": cause, "reason": data.get("reason"), "seconds": seconds}
         if data.get("call_type") != "ring":
             return  # the bell at the flat door, an internal call: nothing of the entrance's call changes
+        # The late end of an older ring, while a newer one rings or is answered: on the timeline only.
+        moves = not (ring_id and self.ring_id and ring_id != self.ring_id and self.holder in (HOLDER_RINGING, HOLDER_HERE))
         if data.get("answered"):
             if cause == CAUSE_ANSWERED_ELSEWHERE:
-                self._hold(HOLDER_ELSEWHERE, "another station took over the call", ring_id)
+                if moves:
+                    self._hold(HOLDER_ELSEWHERE, "another station took over the call", ring_id)
                 self._derive("taken_over", base)
                 return
             here = bool(data.get("hung_up_here"))
-            self._hold(HOLDER_NOBODY, "hung up here" if here else "hung up at the entrance or another station")
+            if moves:
+                self._hold(HOLDER_NOBODY, "hung up here" if here else "hung up at the entrance or another station")
             self._derive("hung_up", {**base, "side": "home_assistant" if here else "other", "by": data.get("hung_up_by")})
             return
         if cause == CAUSE_ANSWERED_ELSEWHERE:
             return  # answered_elsewhere was added when it came
-        if not self.elsewhere:
+        if moves and not self.elsewhere:
             self._hold(HOLDER_NOBODY, "the ring ended")
         self._derive("ended_elsewhere" if cause == 0 and seconds < RING_GIVE_UP else "missed", base)
 
@@ -157,10 +165,12 @@ class CallActivity:
         if data.get("ok"):
             self._add("door_opened", {"by": who, "target": data.get("target"), "path": data.get("path")})
             return
-        self._add("door_refused", {"by": who, "target": data.get("target"), "reason": data.get("error")})
-        if f"cause {CAUSE_BUSY}" in (data.get("error") or "") and self.holder in (HOLDER_NOBODY, HOLDER_ELSEWHERE):
+        busy = f"cause {CAUSE_BUSY}" in (data.get("error") or "") and self.holder in (HOLDER_NOBODY, HOLDER_ELSEWHERE)
+        # Right after a call of our own the panel is still ending it: busy then says nothing about others.
+        if busy and self.hub.hass.loop.time() >= self.hub._teardown_until:
             # The panel is busy and not with us: another station holds a call.
             self._hold(HOLDER_ELSEWHERE, "the panel is busy with another station's call", self.ring_id)
+        self._add("door_refused", {"by": who, "target": data.get("target"), "reason": data.get("error")})
 
     def failed(self, action: str, error: str, by: str | None) -> None:
         """Add a command of Home Assistant that did not work."""
