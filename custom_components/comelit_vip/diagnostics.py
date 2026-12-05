@@ -52,6 +52,7 @@ async def async_get_config_entry_diagnostics(hass: HomeAssistant, entry: Comelit
         "reachable": hub.reachability,
         "call_state": hub.call_state,
         "history": hub.history(),
+        "call_activity": hub.activity.report(),
         "logging": {
             "level": entry.options.get("log_level", "info"),
             "subsystems": entry.options.get("log_subsystems", []),

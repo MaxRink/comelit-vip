@@ -129,7 +129,8 @@ is the one to use for reliable events.
 | Holding a door open | added | Releases repeated for up to 30 s. The command has no duration. |
 | Record of door releases | added | What Home Assistant sent. The panel confirms no door state. |
 | Live transcript of the visitor | added | Opt-in. Any call with its sound open, through a local speech-to-text engine. |
-| Notification with picture, clip and single-use buttons | added | Blueprint. |
+| Notification with picture, clip and single-use buttons | added | Blueprint. Optional quiet ring at night by a switch. |
+| Who holds the call, and a timeline of every call event | added | Sensor, event entity, bus event. The end of another station's call is not told by the panel: assumed after 90 s. |
 | Log level, protocol trace, debug bundle | added | From the UI. |
 
 ## Bus safety

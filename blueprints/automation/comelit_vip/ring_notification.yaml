@@ -75,6 +75,26 @@ blueprint:
       default: Es klingelt an der Wohnungstür.
       selector:
         text:
+    night_sound:
+      name: Switch for the sound at night
+      description: >-
+        Optional. An input_boolean or switch. While it is off, a ring is announced
+        without sound between the two times below. Empty: always with sound.
+      default: []
+      selector:
+        entity:
+          filter:
+            - domain: [input_boolean, switch]
+    night_start:
+      name: Night starts
+      default: "22:00:00"
+      selector:
+        time:
+    night_end:
+      name: Night ends
+      default: "07:00:00"
+      selector:
+        time:
     min_seconds:
       name: Seconds between two notifications
       description: A ring that follows another sooner than this is not announced again.
@@ -125,6 +145,13 @@ variables:
   floor_call: !input floor_call
   floor_call_message: !input floor_call_message
   min_seconds: !input min_seconds
+  night_sound: !input night_sound
+  night_start: !input night_start
+  night_end: !input night_end
+  silent: >-
+    {% set start, end = today_at(night_start), today_at(night_end) %}
+    {% set night = (now() >= start or now() < end) if start > end else (start <= now() < end) %}
+    {{ night_sound | default('', true) | string not in ['', '[]'] and is_state(night_sound, 'off') and night }}
   event: "{{ trigger.event.data }}"
   entry_id: "{{ event.entry_id | default('') }}"
   ring_id: "{{ event.ring_id | default('') }}"
@@ -163,7 +190,8 @@ variables:
     {{ ns.items }}
   message: >-
     {% if trigger.id == 'ended' %}
-      {{ 'Gespräch beendet.' if event.answered
+      {{ 'Von einer anderen Station übernommen.' if event.answered and event.cause == 10
+         else 'Gespräch beendet.' if event.answered
          else 'Am Monitor angenommen.' if event.cause == 10
          else 'Niemand hat geöffnet.' }}
     {% elif event.late | default(false) %}
@@ -175,7 +203,10 @@ variables:
     {% set d = {'tag': 'comelit-ring-' ~ ring_id, 'group': 'comelit-ring', 'channel': 'Doorbell',
                 'importance': 'high', 'ttl': 0, 'priority': 'high'} %}
     {% if view %}{% set d = dict(d, clickAction=view, url=view) %}{% endif %}
-    {% if trigger.id == 'ring' %}
+    {% if trigger.id == 'ring' and silent %}
+      {# Night, and the sound switch is off: the notification comes, the phone stays quiet. #}
+      {% set d = dict(d, channel='Doorbell quiet', importance='low', push={'interruption-level': 'passive'}) %}
+    {% elif trigger.id == 'ring' %}
       {% set d = dict(d, push={'interruption-level': 'time-sensitive'}) %}
     {% else %}
       {# An update of the notification that is already there: do not ring the phone again. #}

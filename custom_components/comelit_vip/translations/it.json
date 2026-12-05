@@ -260,6 +260,30 @@
         },
         "name": "Campanello"
       },
+      "call_activity": {
+        "name": "Attività delle chiamate",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "ring": "Chiamata",
+              "floor_call": "Campanello alla porta",
+              "answered": "Risposto in Home Assistant",
+              "answered_elsewhere": "Risposto da un'altra postazione",
+              "taken_over": "Presa da un'altra postazione",
+              "ended_elsewhere": "Terminata prima di una risposta qui",
+              "missed": "Persa",
+              "hung_up": "Riagganciata",
+              "live_view_started": "Vista dal vivo avviata",
+              "live_view_ended": "Vista dal vivo terminata",
+              "no_sound": "Nessun audio",
+              "door_opened": "Porta aperta",
+              "door_refused": "Apertura porta rifiutata",
+              "door_elsewhere": "Messaggio porta dal monitor",
+              "action_failed": "Comando non riuscito"
+            }
+          }
+        }
+      },
       "video_grabbed": {
         "name": "Video registrato",
         "state_attributes": {
@@ -350,6 +374,16 @@
           "ringing": "Squilla",
           "answered": "In conversazione",
           "live_view": "Video dal vivo"
+        }
+      },
+      "call_holder": {
+        "name": "Chi ha la chiamata",
+        "state": {
+          "nobody": "Nessuno",
+          "ringing": "Sta suonando",
+          "home_assistant": "Home Assistant",
+          "elsewhere": "Un'altra postazione",
+          "live_view": "Vista dal vivo"
         }
       },
       "last_ring": {

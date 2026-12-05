@@ -22,8 +22,10 @@ from homeassistant.helpers.event import async_call_later
 from homeassistant.helpers.storage import Store
 
 from . import debug
+from .activity import CallActivity
 from .capture import DEFAULT_BUNDLE_HOURS, FLUSH_SECONDS, Capture, CaptureLogs, WireTimeline, default_until
 from .const import (
+    ACTIVITY_EVENT,
     AUTH_FAILURES_BEFORE_REAUTH,
     BUS_EVENT,
     CALL_ANSWERED,
@@ -166,6 +168,7 @@ ANSWER_VIEW_GRACE = 30.0
 # After an answer during a preview, how long the sound may take on the
 # preview's channels before the call is joined again on fresh ones.
 VOICE_FALLBACK = 4.0
+NO_SOUND_AFTER = 10.0  # s after an answer or the start of a live view with sound
 # How long saying something waits for the sound of the call to open.
 VOICE_CALL_WAIT = 6.0
 # The panel offers its media a moment after the ring starts.
@@ -363,6 +366,10 @@ class ComelitVipHub:
         self.auto_answer_seconds = 0.0
         # The files of the last ring, named before they are written, so that its transcript can point at them.
         self.ring_files: dict[str, str | None] = {}
+        # Who holds the call, and the timeline of everything that happened to calls.
+        self.activity = CallActivity(self)
+        self._answer_by: str | None = None
+        self._hung_up: tuple[int, str | None] | None = None  # the call Home Assistant hung up, and who did
         # The timeline of the last ring, in ms from the ring.
         self.ring_timing: dict = {}
         # Saying something at the entrance.
@@ -630,6 +637,7 @@ class ComelitVipHub:
 
     async def async_shutdown(self) -> None:
         """Stop everything this entry owns."""
+        self.activity.stop()
         self._stopping = True
         if self._guard_timer is not None:
             self._guard_timer()
@@ -1069,6 +1077,9 @@ class ComelitVipHub:
     def _notify(self, kind: str, data: dict) -> None:
         if kind == "event" and data:
             self.capture.note("event", **data)
+            if data.get("type"):
+                # After the event itself is on the bus, so that what is derived from it comes after it.
+                self.hass.loop.call_soon(self.activity.note, data)
         for listener in list(self._listeners):
             try:
                 listener(kind, data)
@@ -1258,10 +1269,16 @@ class ComelitVipHub:
         if self.transcript.call_id and self.transcript.call_id == call.get("ring_id"):
             self._spawn(self.transcript.finish(), "comelit_vip.transcript_end")
         outcome = "answered" if answered else "answered_elsewhere" if cause == CAUSE_ANSWERED_ELSEWHERE else "missed"
+        # Only the call it was for takes the note: a floor call ending meanwhile leaves it.
+        hung_up = self._hung_up if self._hung_up is not None and self._hung_up[0] == event.connection else None
+        if hung_up is not None:
+            self._hung_up = None
         data = {
             "type": EVENT_CALL_ENDED,
             **base,
             "answered": answered,
+            "hung_up_here": hung_up is not None,
+            "hung_up_by": hung_up[1] if hung_up is not None else None,
             "duration": duration,
             "outcome": outcome,
             "reason": cause_name(cause),
@@ -1418,6 +1435,34 @@ class ComelitVipHub:
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
 
+    async def _watch_sound(self, ring: CtpConnection | None, what: str, own: VideoCall | None = None) -> None:
+        """Say so when a call that should have sound has none: no silent, dead line on the screen.
+
+        ``ring`` is the answered ring, or None for the live view. The sound
+        of a 6741W comes about 5.5 s after the answer; another station that
+        holds the entrance keeps it from coming at all.
+        """
+        await asyncio.sleep(NO_SOUND_AFTER)
+        call = self.last_call
+        if call is None or call.done.is_set() or call.first_audio_at is not None:
+            return
+        if own is not None and call is not own:
+            return  # a later live view; its own watcher speaks for it
+        if ring is not None and (ring.ended.is_set() or call.inbound is not ring):
+            return
+        if ring is None and self._live is None:
+            return
+        reason = (
+            "another station holds the entrance's sound"
+            if self.activity.elsewhere
+            else f"the panel sent no sound for {NO_SOUND_AFTER:.0f} s"
+        )
+        _CALL.warning("no sound on the %s: %s", what.replace("_", " "), reason)
+        self._notify(
+            "event",
+            {"type": "no_sound", "call": what, "ring_id": self.ring_id if ring is not None else None, "reason": reason},
+        )
+
     async def _auto_answer(self, connection: int, ring_id: str) -> None:
         """Answer the ring if nobody took it in the time the options give. A ring taken elsewhere has ended by then."""
         await asyncio.sleep(self.auto_answer_seconds)
@@ -1427,8 +1472,9 @@ class ComelitVipHub:
         if self.responder_mode:
             return  # the responder answers by itself, after its own wait
         try:
-            await self.async_answer()
+            await self.async_answer(by=f"auto-answer after {self.auto_answer_seconds:.0f} s")
         except ViperError as err:
+            self.report_failure("auto_answer", err)
             _CALL.info("could not answer the ring after %.0f s: %s", self.auto_answer_seconds, err)
             return
         _CALL.info("nobody took the ring for %.0f s: answered it, as the options ask", self.auto_answer_seconds)
@@ -2068,21 +2114,37 @@ class ComelitVipHub:
         return CALL_LIVE_VIEW if self._live is not None else CALL_IDLE
 
     @callback
+    def activity_added(self, entry: dict) -> None:
+        """Pass a new entry of the timeline to the entities and to the bus."""
+        self._notify("activity", entry)
+        self.fire_activity(entry)
+
+    def fire_activity(self, data: dict) -> None:
+        """Fire one entry of the timeline, or a change of who holds the call, as ``comelit_vip_activity``."""
+        self.hass.bus.async_fire(ACTIVITY_EVENT, {"entry_id": self.entry_id, **data})
+
+    def report_failure(self, action: str, err: Exception, by: str | None = None) -> None:
+        """Add a command that failed to the timeline, so that the screen says so and not only the log."""
+        self.activity.failed(action, str(err), by)
+
     def _mark_answered(self, ring: CtpConnection) -> None:
         """Note that this ring was answered here, and say so once."""
         call = self._calls.get(ring.peer_id)
         if call is None or call["answered"]:
             return
         call["answered"] = True
-        _CALL.info("ring from %s answered by Home Assistant", call["origin"])
+        _CALL.info("ring from %s answered by Home Assistant (%s)", call["origin"], self._answer_by or "a door release")
         data = {
             "type": EVENT_ANSWERED,
             "origin": call["origin"],
             "kind": call["kind"],
+            "ring_id": call.get("ring_id"),
+            "by": self._answer_by or "a door release during the ring",
             "timestamp": datetime.now(UTC).isoformat(),
         }
         self._notify("event", data)
         self.hass.bus.async_fire(BUS_EVENT, {"entry_id": self.entry_id, **data})
+        self._answer_by = None
 
     def _ring_for(self, target: str) -> CtpConnection | None:
         """Return the ring from the entrance ``target`` that can be joined for its picture and sound, if any."""
@@ -2412,10 +2474,20 @@ class ComelitVipHub:
         if ring.keep or ring.ended.is_set():
             return
         with contextlib.suppress(ViperError):
-            await self.session.hang_up(ring)
+            await self._hang_up_ring(ring, "Home Assistant, after the door release")
 
-    async def async_answer(self) -> None:
-        """Answer the ring from an entrance. Only ever called for an explicit press."""
+    async def _hang_up_ring(self, ring: CtpConnection, by: str | None) -> None:
+        """Hang up a ring and note that Home Assistant did, and for whom; a failed hang-up notes nothing."""
+        self._hung_up = (ring.peer_id, by)
+        try:
+            await self.session.hang_up(ring)
+        except BaseException:
+            if self._hung_up is not None and self._hung_up[0] == ring.peer_id:
+                self._hung_up = None
+            raise
+
+    async def async_answer(self, by: str | None = None) -> None:
+        """Answer the ring from an entrance. Only ever called for an explicit press; ``by`` says whose."""
         await self._ensure_link()
         ring = self._ring()
         if ring is None or ring.event is None:
@@ -2428,11 +2500,17 @@ class ComelitVipHub:
             first = not ring.answered  # a second press answers nothing and records nothing again
             ring.keep = True  # an explicit answer: a door press no longer hangs up
             ring.answered_at = pressed
-            await self.session.answer(ring)
-            self._mark_answered(ring)
+            self._answer_by = by
+            try:
+                await self.session.answer(ring)
+                self._mark_answered(ring)
+            finally:
+                self._answer_by = None
             self.ring_timing["answer_ms"] = round((loop.time() - pressed) * 1000)
             if first and self.record_answered and self.relay is not None:
                 self._spawn(self._record_answered(ring), "comelit_vip.record_answered")
+            if first:
+                self._spawn(self._watch_sound(ring, "ring"), "comelit_vip.sound_watch")
             # A preview may be running: the ring was joined when it started.
             # Its channels are kept and the sound is opened on them, so the
             # viewers stay and nothing has to be set up again.
@@ -2475,7 +2553,7 @@ class ComelitVipHub:
             if self.relay is not None and self.relay.serving is not None:
                 return  # the relay joined the call again
             with contextlib.suppress(ViperError):
-                await self.session.hang_up(ring)
+                await self._hang_up_ring(ring, "Home Assistant: nobody watched or listened any more")
 
         self._spawn(_hang_up_if_alone(), "comelit_vip.ring_view")
 
@@ -2569,7 +2647,7 @@ class ComelitVipHub:
                 raise ViperError("the call ended before anything could be said")
             answered_for_this = not ring.answered
             if answered_for_this:
-                await self.async_answer()
+                await self.async_answer(by=by)
             self.relay.holds += 1
             try:
                 try:
@@ -2781,9 +2859,9 @@ class ComelitVipHub:
             raise ViperError("that was already done for this ring; nothing was done again")
         self._ring_actions_used.add(key)
         if action == "answer":
-            await self.async_answer()
+            await self.async_answer(by="a notification")
         elif action == "hangup":
-            await self.async_hang_up()
+            await self.async_hang_up(by="a notification")
         elif action == "open_door":
             if self.config is None or not self.config.doors:
                 raise ViperError("the panel names no door")
@@ -2859,14 +2937,14 @@ class ComelitVipHub:
                 return
         _SATELLITE.debug("%d quick replies rendered ahead", len(self._reply_cache))
 
-    async def async_hang_up(self) -> None:
-        """Hang up the call Home Assistant answered, or a call of its own."""
+    async def async_hang_up(self, by: str | None = None) -> None:
+        """Hang up the call Home Assistant answered, or a call of its own; ``by`` says whose press it was."""
         ring = self._ring()
         if ring is not None and ring.answered:
-            await self.session.hang_up(ring)
+            await self._hang_up_ring(ring, by)
             return
         if self._live is not None and self.relay is not None:
-            self._live["reason"] = "hung up"
+            self._live["reason"] = f"hung up by {by}" if by else "hung up"
             await self.relay.end_session()
             return
         if ring is not None:
@@ -3034,6 +3112,7 @@ class ComelitVipHub:
         }
         self._live_schedule()
         self._notify("live", {})
+        self._notify("event", {"type": "live_view_started", "by": by, "entrance": target, "sound": bool(sound)})
         if sound:
             self.transcript.begin(f"live-{now:%Y%m%d-%H%M%S}", "live_view")
         _MEDIA.info("calling the entrance %s, started by %s, for at most %.0f s", target, by, self._live_limit())
@@ -3069,6 +3148,8 @@ class ComelitVipHub:
         self._live["opened"] = loop.time()
         self._live_schedule()
         self._notify("live", {})
+        if sound:
+            self._spawn(self._watch_sound(None, "live_view", call), "comelit_vip.sound_watch")
         return call
 
     def _live_limit(self) -> float:
@@ -3186,6 +3267,17 @@ class ComelitVipHub:
         )
         self.capture.note("call", **self.live_log[-1])
         _MEDIA.info("the call to %s started by %s ended after %.1f s: %s", live["target"], live["by"], seconds, reason)
+        self._notify(
+            "event",
+            {
+                "type": "live_view_ended",
+                "by": live["by"],
+                "ended_by": reason,
+                "seconds": seconds,
+                "sound": bool(call is not None and call.voice),
+                "audio_frames": call.audio_frames if call is not None else 0,
+            },
+        )
 
     def live_report(self) -> dict:
         """Return what calls of our own have cost the bus, for the diagnostics."""

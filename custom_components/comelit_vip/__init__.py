@@ -373,18 +373,20 @@ def _register_services(hass: HomeAssistant) -> None:
             from .entity import async_initiator
 
             hub = _hub_for(hass, call)
+            by = await async_initiator(hass, call.context, f"the {name} action")
             try:
-                return await run(hub, call, await async_initiator(hass, call.context, f"the {name} action"))
+                return await run(hub, call, by)
             except ViperError as err:
+                hub.report_failure(name, err, by)
                 raise HomeAssistantError(f"{name}: {err}") from err
 
         hass.services.async_register(DOMAIN, name, _handle, schema=schema, supports_response=SupportsResponse.OPTIONAL)
 
     async def _answer(hub: ComelitVipHub, call: ServiceCall, by: str) -> None:
-        await hub.async_answer()
+        await hub.async_answer(by=by)
 
     async def _hangup(hub: ComelitVipHub, call: ServiceCall, by: str) -> None:
-        await hub.async_hang_up()
+        await hub.async_hang_up(by=by)
 
     async def _speak(hub: ComelitVipHub, call: ServiceCall, by: str) -> dict:
         return await hub.async_speak(

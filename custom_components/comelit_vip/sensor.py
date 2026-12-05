@@ -11,6 +11,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import ComelitVipEntry
+from .activity import HOLDERS
 from .const import CALL_STATES
 from .entity import ComelitVipEntity
 from .hub import ComelitVipHub
@@ -27,6 +28,7 @@ async def async_setup_entry(
         [
             ComelitVipLastConnected(hub),
             ComelitVipCallState(hub),
+            ComelitVipCallHolder(hub),
             ComelitVipTimestamp(hub, "last_ring"),
             ComelitVipTimestamp(hub, "last_missed"),
             ComelitVipTimestamp(hub, "live_until"),
@@ -89,6 +91,43 @@ class ComelitVipCallState(ComelitVipEntity, SensorEntity):
 
     def _handle_hub_event(self, kind: str, data: dict) -> None:
         if kind in ("event", "connection", "live", "snapshot"):
+            self.async_write_ha_state()
+
+
+class ComelitVipCallHolder(ComelitVipEntity, SensorEntity):
+    """Who holds the call: nobody, a ring, Home Assistant, another station, or a live view of our own.
+
+    The attribute ``recent`` is the timeline of the last calls, for a card.
+    """
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = HOLDERS
+    _attr_translation_key = "call_holder"
+    _unrecorded_attributes = frozenset({"recent"})
+
+    def __init__(self, hub: ComelitVipHub) -> None:
+        """Initialize the entity."""
+        super().__init__(hub, "call_holder")
+
+    @property
+    def native_value(self) -> str:
+        """Return who holds the call."""
+        return self.hub.activity.holder
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return since when, why, until when another station is taken to hold it, and the timeline, newest first."""
+        activity = self.hub.activity
+        return {
+            "since": activity.since.isoformat(),
+            "reason": activity.reason,
+            "until": activity.until.isoformat() if activity.until else None,
+            "ring_id": activity.ring_id,
+            "recent": list(reversed(activity.recent)),
+        }
+
+    def _handle_hub_event(self, kind: str, data: dict) -> None:
+        if kind in ("activity", "holder", "event", "connection"):
             self.async_write_ha_state()
 
 
