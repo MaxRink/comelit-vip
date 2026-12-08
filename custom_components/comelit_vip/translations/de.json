@@ -270,6 +270,7 @@
               "answered": "In Home Assistant angenommen",
               "answered_elsewhere": "An anderer Station angenommen",
               "taken_over": "Von anderer Station übernommen",
+              "taken_over_here": "Hier übernommen (andere Station fertig)",
               "ended_elsewhere": "Beendet, bevor hier angenommen wurde",
               "missed": "Verpasst",
               "hung_up": "Aufgelegt",

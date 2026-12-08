@@ -2,6 +2,35 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.13 - 2026-12-08
+
+Where a call was answered stays visible, and the takeover shows in both
+directions. Nothing changes on the wire. See `docs/upgrade-0.3.13.md`.
+
+### Added
+
+- `taken_over_here` on the timeline: a live view of our own that gets sound
+  while another station was taken to hold the entrance ends that hold; the
+  holder becomes `live_view` at once instead of `elsewhere` for 90 s (seen
+  2026-12-07 on HA1, sound 30 s after the wall monitor took the ring).
+
+### Fixed
+
+- The call timeline (`recent` of the holder sensor) is kept across restarts;
+  before, every restart emptied the "Verlauf" card.
+- An answer that loses the ring to another station in the same moment
+  (cause 10 right after our answer, seen 2026-11-30 on HA1) fails with a
+  reason and an `action_failed` entry instead of looking answered.
+- A door release refused as busy during a live view of our own no longer
+  sets "another station holds a call": the panel is busy with us (both busy
+  refusals of 2026-12-04 on HA1 came during our own live view).
+- Ring notification blueprint: a ring taken elsewhere says "Am Wandgerät oder
+  in der App angenommen."; a ring that ends with cause 0 well before the
+  panel gives up says "Klingeln nach N s beendet, hier nicht angenommen."
+  instead of "Niemand hat geöffnet.".
+- The example views render in the frontend's strict template mode: `by` and
+  `reason` are optional per timeline entry.
+
 ## 0.3.12 - 2026-12-05
 
 Who holds the call, and everything that happens to it, in one timeline. No

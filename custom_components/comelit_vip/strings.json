@@ -270,6 +270,7 @@
               "answered": "Answered in Home Assistant",
               "answered_elsewhere": "Answered at another station",
               "taken_over": "Taken over by another station",
+              "taken_over_here": "Taken over here (the other station is done)",
               "ended_elsewhere": "Ended before an answer here",
               "missed": "Missed",
               "hung_up": "Hung up",

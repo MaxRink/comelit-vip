@@ -125,7 +125,10 @@ async def test_ring_notification_updates_one_notification_and_routes_taps(hass):
     ("end", "message"),
     [
         ({"answered": False, "cause": 0}, "Niemand hat geöffnet."),
-        ({"answered": False, "cause": 10}, "Am Monitor angenommen."),
+        ({"answered": False, "cause": 10}, "Am Wandgerät oder in der App angenommen."),
+        # Ended by somebody long before the panel gives up (about 60 s): not "nobody opened".
+        ({"answered": False, "cause": 0, "duration": 9.0}, "Klingeln nach 9 s beendet, hier nicht angenommen."),
+        ({"answered": False, "cause": 0, "duration": 60.2}, "Niemand hat geöffnet."),
         ({"answered": True, "cause": 0}, "Gespräch beendet."),
         ({"answered": True, "cause": 10}, "Von einer anderen Station übernommen."),
     ],
