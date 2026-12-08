@@ -451,6 +451,8 @@ class ComelitVipHub:
             # Only there if the owner turned the live transcript on.
             "transcripts": list(self.transcript.history),
             "capture": dict(self._capture_run),
+            # The call timeline of the holder sensor: who answered where, after a restart too.
+            "activity": list(self.activity.recent),
         }
 
     @callback
@@ -469,6 +471,7 @@ class ComelitVipHub:
         self.last_pictures = {k: v for k, v in (data.get("pictures") or {}).items() if isinstance(v, dict)}
         self.transcript.history.extend(item for item in data.get("transcripts") or [] if isinstance(item, dict))
         self.transcript.prune()
+        self.activity.recent.extend(item for item in data.get("activity") or [] if isinstance(item, dict))
         if isinstance(data.get("capture"), dict):
             self._capture_run = {"days": data["capture"].get("days", 0), "until": data["capture"].get("until")}
         for target, picture in self.last_pictures.items():
@@ -486,6 +489,7 @@ class ComelitVipHub:
         self.ring_timing = {}
         self.last_pictures = {}
         self.transcript.history.clear()
+        self.activity.recent.clear()
         self.snapshots.clear()
         self.snapshots_at.clear()
         await self._store.async_remove()
@@ -2115,7 +2119,8 @@ class ComelitVipHub:
 
     @callback
     def activity_added(self, entry: dict) -> None:
-        """Pass a new entry of the timeline to the entities and to the bus."""
+        """Pass a new entry of the timeline to the entities and to the bus, and keep it."""
+        self._save_history()
         self._notify("activity", entry)
         self.fire_activity(entry)
 
@@ -2503,6 +2508,10 @@ class ComelitVipHub:
             self._answer_by = by
             try:
                 await self.session.answer(ring)
+                if ring.ended.is_set():
+                    # Seen 2026-11-30 10:27 on HA1: the panel took our answer, then gave the
+                    # ring to the wall monitor half a second later (cause 10). Not answered here.
+                    raise ViperError("the ring ended while it was being answered: another station took it, or it was over")
                 self._mark_answered(ring)
             finally:
                 self._answer_by = None
@@ -2873,6 +2882,9 @@ class ComelitVipHub:
         return None
 
     def _on_call_audio(self, alaw: bytes) -> None:
+        if self._live is not None and self.activity.elsewhere:
+            # Sound in our own live view: no other station holds the entrance's sound any more.
+            self.activity.own_call_has_sound(self._live["by"])
         self.transcript.feed(alaw)
         if self.audio_sink is not None:
             self.audio_sink(alaw)

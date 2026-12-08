@@ -90,7 +90,7 @@ views:
               {% set last = (state_attr('sensor.comelit_intercom_who_holds_the_call', 'recent') or [none])[0] %}
               {% if last and last.type in ['no_sound', 'action_failed', 'door_refused', 'taken_over'] %}
               · Achtung: {{ {'no_sound': 'kein Ton', 'action_failed': 'Befehl fehlgeschlagen', 'door_refused': 'Tür abgelehnt',
-              'taken_over': 'von anderer Station übernommen'}[last.type] }}{% if last.reason %} ({{ last.reason }}){% endif %}{% endif %}
+              'taken_over': 'von anderer Station übernommen'}[last.type] }}{% if last.get('reason') %} ({{ last.reason }}){% endif %}{% endif %}
               {% set t = state_attr('sensor.comelit_intercom_call', 'last_ring_timing') or {} %}
               {% if z != 'idle' and t.first_frame_ms is defined %} · Bild nach {{ (t.first_frame_ms / 1000) | round(1) }} s{% endif %}
               {% if z == 'answered' and t.answer_to_audio_ms is defined %} · Ton nach {{ (t.answer_to_audio_ms / 1000) | round(1) }} s{% endif %}
@@ -145,12 +145,12 @@ views:
             grid_options:
               columns: full
             content: >-
-              {% set labels = {'ring': 'Klingeln', 'floor_call': 'Klingel Wohnungstür', 'answered': 'In Home Assistant angenommen', 'answered_elsewhere': 'Am Wandgerät oder in der App angenommen', 'taken_over': 'Von anderer Station übernommen', 'ended_elsewhere': 'Beendet, bevor hier angenommen wurde', 'missed': 'Verpasst', 'hung_up': 'Aufgelegt', 'live_view_started': 'Live-Ansicht gestartet', 'live_view_ended': 'Live-Ansicht beendet', 'no_sound': 'Kein Ton', 'door_opened': 'Tür freigegeben', 'door_refused': 'Türfreigabe abgelehnt', 'door_elsewhere': 'Türmeldung vom Gerät', 'action_failed': 'Befehl fehlgeschlagen'} %}
+              {% set labels = {'ring': 'Klingeln', 'floor_call': 'Klingel Wohnungstür', 'answered': 'In Home Assistant angenommen', 'answered_elsewhere': 'Am Wandgerät oder in der App angenommen', 'taken_over': 'Von anderer Station übernommen', 'taken_over_here': 'Hier übernommen (andere Station fertig)', 'ended_elsewhere': 'Beendet, bevor hier angenommen wurde', 'missed': 'Verpasst', 'hung_up': 'Aufgelegt', 'live_view_started': 'Live-Ansicht gestartet', 'live_view_ended': 'Live-Ansicht beendet', 'no_sound': 'Kein Ton', 'door_opened': 'Tür freigegeben', 'door_refused': 'Türfreigabe abgelehnt', 'door_elsewhere': 'Türmeldung vom Gerät', 'action_failed': 'Befehl fehlgeschlagen'} %}
               {% set items = state_attr('sensor.comelit_intercom_who_holds_the_call', 'recent') or [] %}
               {% if not items %}Noch nichts.{% endif %}
               {% for e in items[:15] %}
               - {{ (e.at | as_datetime | as_local).strftime('%d.%m. %H:%M:%S') }} **{{ labels.get(e.type, e.type) }}**
-              {%- if e.by %} · {{ e.by }}{% endif %}{% if e.reason %} · {{ e.reason }}{% endif %}
+              {%- if e.get('by') %} · {{ e.by }}{% endif %}{% if e.get('reason') %} · {{ e.reason }}{% endif %}
 
               {% endfor %}
       - type: grid

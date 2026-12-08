@@ -270,6 +270,7 @@
               "answered": "Risposto in Home Assistant",
               "answered_elsewhere": "Risposto da un'altra postazione",
               "taken_over": "Presa da un'altra postazione",
+              "taken_over_here": "Ripresa qui (l'altra postazione ha finito)",
               "ended_elsewhere": "Terminata prima di una risposta qui",
               "missed": "Persa",
               "hung_up": "Riagganciata",

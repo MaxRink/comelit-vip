@@ -28,7 +28,7 @@ Upgrade notes: [from upstream 0.1.0](docs/upgrade-from-upstream.md),
 [0.3.5](docs/upgrade-0.3.5.md), [0.3.6](docs/upgrade-0.3.6.md),
 [0.3.7](docs/upgrade-0.3.7.md), [0.3.8](docs/upgrade-0.3.8.md),
 [0.3.9](docs/upgrade-0.3.9.md), [0.3.11](docs/upgrade-0.3.11.md),
-[0.3.12](docs/upgrade-0.3.12.md). There is no
+[0.3.12](docs/upgrade-0.3.12.md), [0.3.13](docs/upgrade-0.3.13.md). There is no
 note for 0.3.4 on purpose: it only fixed the start on Home Assistant 2026.11,
 nor for 0.3.10: it only declares two-way audio on the camera.
 
@@ -641,9 +641,14 @@ app. `sensor.*_call_holder` says which, as far as the panel tells:
 | `live_view` | A live view of Home Assistant's own. |
 
 The panel does not say when another station hangs up, so `elsewhere` is
-kept for 90 s, or until the next ring. A door release refused as busy sets
-it again. Attributes: `since`, `reason`, `until`, `ring_id`, and `recent`,
-the last 30 entries of the timeline, newest first.
+kept for 90 s, or until the next ring, or until a live view of Home
+Assistant's own gets sound: then the other station is done and the holder is
+`live_view` (`taken_over_here`). A door release refused as busy sets it
+again, unless a live view of our own is up (then the panel is busy with us).
+An answer that loses the ring to another station in the same moment fails
+with a reason instead of looking answered. Attributes: `since`, `reason`,
+`until`, `ring_id`, and `recent`, the last 30 entries of the timeline, newest
+first. The timeline is kept across restarts.
 
 `event.*_call_activity` fires for each entry of the timeline, and the bus
 gets `comelit_vip_activity` with the same data (plus `call_holder` when the
@@ -655,6 +660,7 @@ holder changes). The types:
 | `answered` | Home Assistant answered; `by` says who or what. |
 | `answered_elsewhere` | Another station took the ring (cause 10). |
 | `taken_over` | Another station took over a call Home Assistant had answered (cause 10). |
+| `taken_over_here` | A live view of our own got sound while another station was taken to hold the entrance: that station is done, the live view has it. |
 | `hung_up` | A call answered here ended; `side` is `home_assistant` (with `by`) or `other`. |
 | `ended_elsewhere` | A ring ended before an answer here, with cause 0, sooner than the panel gives up: another station or the entrance ended it. |
 | `missed` | Nobody answered; the panel gave up. |

@@ -192,7 +192,9 @@ variables:
     {% if trigger.id == 'ended' %}
       {{ 'Von einer anderen Station übernommen.' if event.answered and event.cause == 10
          else 'Gespräch beendet.' if event.answered
-         else 'Am Monitor angenommen.' if event.cause == 10
+         else 'Am Wandgerät oder in der App angenommen.' if event.cause == 10
+         else 'Klingeln nach ' ~ (event.duration | default(0) | float(0) | round | int) ~ ' s beendet, hier nicht angenommen.'
+           if event.cause == 0 and event.duration | default(99) | float(99) < 50
          else 'Niemand hat geöffnet.' }}
     {% elif event.late | default(false) %}
       Es hat an der Tür geklingelt.

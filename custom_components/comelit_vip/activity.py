@@ -5,7 +5,9 @@ taken at the wall monitor or in another app ends Home Assistant's part with
 cause 10; the panel answers a command with cause 8 while another station
 holds a call; a ring nobody answers ends by itself after about a minute.
 When the other station hangs up is not told, so "elsewhere" is kept for
-``ELSEWHERE_HOLD`` seconds, or until something shows the panel is free.
+``ELSEWHERE_HOLD`` seconds, or until something shows the panel is free: sound
+in a live view of our own (seen 2026-12-07 on HA1, 30 s after the wall
+monitor took the ring) means nobody else has the entrance any more.
 """
 
 from __future__ import annotations
@@ -34,6 +36,7 @@ ACTIVITY_TYPES = [
     "answered",
     "answered_elsewhere",
     "taken_over",
+    "taken_over_here",
     "ended_elsewhere",
     "missed",
     "hung_up",
@@ -118,7 +121,7 @@ class CallActivity:
         elif kind == "live_view_started":
             if self.elsewhere:
                 # Seen 2026-12-04: picture, but no sound, and door releases refused as busy.
-                data = {**data, "reason": "another station holds the entrance: picture only, the sound will not come"}
+                data = {**data, "reason": "another station holds the entrance: picture only while it talks"}
             else:
                 self._hold(HOLDER_LIVE, f"live view, started by {data.get('by')}")
         elif kind == "live_view_ended":
@@ -166,11 +169,19 @@ class CallActivity:
             self._add("door_opened", {"by": who, "target": data.get("target"), "path": data.get("path")})
             return
         busy = f"cause {CAUSE_BUSY}" in (data.get("error") or "") and self.holder in (HOLDER_NOBODY, HOLDER_ELSEWHERE)
-        # Right after a call of our own the panel is still ending it: busy then says nothing about others.
-        if busy and self.hub.hass.loop.time() >= self.hub._teardown_until:
+        # During or right after a call of our own the panel is busy with us: busy then says nothing about others.
+        # Seen 2026-12-04 21:28 and 21:33 on HA1: both refusals came during our own live view.
+        if busy and self.hub._live is None and self.hub.hass.loop.time() >= self.hub._teardown_until:
             # The panel is busy and not with us: another station holds a call.
             self._hold(HOLDER_ELSEWHERE, "the panel is busy with another station's call", self.ring_id)
         self._add("door_refused", {"by": who, "target": data.get("target"), "reason": data.get("error")})
+
+    def own_call_has_sound(self, by: str | None) -> None:
+        """Our live view has the entrance's sound while another station was taken to hold it: it is ours now."""
+        if self.holder != HOLDER_ELSEWHERE:
+            return
+        self._hold(HOLDER_LIVE, f"the other station is done; live view with sound, started by {by}")
+        self._add("taken_over_here", {"by": by})
 
     def failed(self, action: str, error: str, by: str | None) -> None:
         """Add a command of Home Assistant that did not work."""
