@@ -66,11 +66,12 @@ more-info dialog of the camera) shows a talk button. Its own RTSP port is
 18554, so it does not clash with the relay on 8554.
 
 Without the Labs feature, or on Home Assistant 2026.11 or older, use a card
-that talks to go2rtc and give it the relay URL:
+that talks to go2rtc and give it the camera entity. A `url:` works for
+administrators only since WebRTC Camera 3.7:
 
 ```yaml
 type: custom:webrtc-camera
-url: rtsp://127.0.0.1:8554/comelit
+entity: camera.comelit_intercom_entrance
 mode: webrtc
 media: video,audio,microphone
 ```
@@ -109,7 +110,7 @@ streams:
 type: vertical-stack
 cards:
   - type: custom:webrtc-camera
-    url: rtsp://127.0.0.1:8554/comelit
+    entity: camera.comelit_intercom_entrance
     mode: webrtc
     media: video,audio,microphone
   - type: horizontal-stack

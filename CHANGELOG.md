@@ -2,6 +2,28 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## 0.3.14 - 2026-12-31
+
+Pictures and clips of a ring arrive again when the panel closes the
+connection with the ring. Nothing changes on the wire; no option changes.
+
+### Fixed
+
+- A connection lost during a ring left ffmpeg waiting on a stream that was
+  over. It was killed 135 s later, and the notification got a clip without an
+  index that no phone plays (seen 2026-12-19, 12-23 and 12-24 on HA1). The
+  relay now ends its viewers with the call, so the clip is finished at once.
+- A clip whose ffmpeg had to be stopped is no longer announced.
+- `call_ended` carries `snapshot_url` of its ring. The notification blueprint
+  replaces the whole notification when the ring ends, and lost the picture.
+- The still is the most typical of the first five frames, not the first one,
+  which the panel can send blank (seen 2026-12-24).
+- The picture of a ring comes earlier: ffmpeg looks at the stream for half a
+  second, not for up to five (0.7 s less in a lab run with ffmpeg 9.1).
+- The example views give the WebRTC card the camera entity. WebRTC Camera 3.7
+  refuses `url:` to users who are not administrators, so a wall tablet with a
+  user of its own had no video.
+
 ## 0.3.13 - 2026-12-08
 
 Where a call was answered stays visible, and the takeover shows in both

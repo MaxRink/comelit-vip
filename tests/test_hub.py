@@ -89,7 +89,7 @@ async def test_relay_bind_host(hass, panel, monkeypatch):
     assert bound == [DEFAULT_HOST, EXPOSED_HOST]
 
 
-async def test_lost_link_abandons_call(hass, panel, monkeypatch):
+async def test_lost_link_ends_the_call_and_its_viewers(hass, panel, monkeypatch):
     monkeypatch.setattr("custom_components.comelit_vip.hub.async_discover", _no_discovery)
     monkeypatch.setattr("custom_components.comelit_vip.hub.RECONNECT_BACKOFF", (0,))
     hub = ComelitVipHub(hass, "entry", host=panel.host, token="t" * 32, port=panel.port, rtsp_port=0)
@@ -108,7 +108,7 @@ async def test_lost_link_abandons_call(hass, panel, monkeypatch):
         await asyncio.gather(hub._supervisor, return_exceptions=True)
         await hub.session.close()
 
-    assert relay.abandoned == 1
+    assert relay.ended == 1
 
 
 async def test_reauth_after_repeated_refusals(hass, panel, monkeypatch):
@@ -231,13 +231,13 @@ class _FakeRelay:
 
     def __init__(self) -> None:
         self.guard = BusGuard()
-        self.abandoned = 0
+        self.ended = 0
 
     def url(self, host: str | None = None, target: str | None = None) -> str:
         return f"rtsp://{host or '127.0.0.1'}:8554/comelit"
 
-    async def abandon_call(self) -> None:
-        self.abandoned += 1
+    async def end_session(self) -> None:
+        self.ended += 1
 
     async def prepare(self, target: str | None = None) -> None:
         return

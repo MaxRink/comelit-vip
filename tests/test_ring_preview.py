@@ -22,7 +22,7 @@ from custom_components.comelit_vip.const import (
     RING_FILES_KEPT,
 )
 from custom_components.comelit_vip.diagnostics import async_get_config_entry_diagnostics
-from custom_components.comelit_vip.hub import _prepare_folder, _read_jpeg
+from custom_components.comelit_vip.hub import TIMED_OUT, _prepare_folder, _read_jpeg
 
 UNIQUE_ID = "aa:bb:cc:dd:ee:ff"
 JPEG = b"\xff\xd8 the visitor \xff\xd9"
@@ -152,6 +152,72 @@ async def test_ring_gives_a_picture_then_a_clip_without_answering(hass, entry, p
     assert {"ring_at", "preview_call_ms", "picture_event_ms", "clip_event_ms"} <= set(steps)
     assert steps["preview_call_ms"] <= steps["snapshot_ms"] <= steps["picture_event_ms"] <= steps["clip_event_ms"]
     assert picture["ring_at"] == steps["ring_at"] and picture["since_ring_ms"] >= picture["snapshot_ms"]
+
+
+async def _play(url: str, port: int) -> tuple[asyncio.StreamReader, asyncio.StreamWriter]:
+    """Open the relay's stream over a socket, as ffmpeg does."""
+    reader, writer = await asyncio.open_connection("127.0.0.1", port)
+    for method, extra in (("DESCRIBE", ""), ("SETUP", "Transport: RTP/AVP/TCP;interleaved=0-1\r\n"), ("PLAY", "")):
+        writer.write(f"{method} {url} RTSP/1.0\r\nCSeq: 1\r\n{extra}\r\n".encode())
+        head = await reader.readuntil(b"\r\n\r\n")
+        length = next((int(line[15:]) for line in head.split(b"\r\n") if line.startswith(b"Content-Length:")), 0)
+        await reader.readexactly(length)
+    return reader, writer  # a writer nobody keeps closes the connection
+
+
+async def test_a_lost_connection_ends_the_clip_and_the_end_keeps_the_picture(hass, entry, panel):
+    """The panel often closes the connection with the ring; ffmpeg has to see the end then, to finish its file."""
+    hub = entry.runtime_data
+    events = _events(hass)
+    picture_out = asyncio.Event()
+
+    async def _run(args, *, timeout, capture):
+        port = hub.relay._server.sockets[0].getsockname()[1]
+        reader, _writer = await _play(args[args.index("-i") + 1], port)
+        await until(lambda: panel.media_handle is not None)
+        await panel.push_video(b"\x65visitor", payload_type=99)
+        await reader.readexactly(4)
+        files = [Path(arg) for arg in args if arg.endswith((".jpg", ".mp4"))]
+        files[0].write_bytes(JPEG)
+        picture_out.set()
+        try:
+            async with asyncio.timeout(3):
+                await reader.read()
+        except TimeoutError:
+            files[1].write_bytes(b"cut short")
+            return 1, b"", TIMED_OUT
+        files[1].write_bytes(b"mp4")
+        return 0, b"", b""
+
+    hub._run_ffmpeg = _run
+    await panel.ring()
+    async with asyncio.timeout(5):
+        await picture_out.wait()
+    await until(lambda: any(event.get("stage") == "picture" for event in events))
+    await panel.drop()
+    await until(lambda: any(event.get("stage") == "clip" for event in events), passes=800)
+
+    ended = next(event for event in events if event["type"] == "call_ended")
+    assert ended["snapshot_url"].endswith(".jpg")
+    assert any(event.get("stage") == "clip" for event in events)
+
+
+async def test_a_clip_whose_ffmpeg_was_stopped_is_not_announced(hass, entry, panel):
+    hub = entry.runtime_data
+    _fake_ffmpeg(hub, panel)
+    run = hub._run_ffmpeg
+
+    async def _run(args, *, timeout, capture):
+        await run(args, timeout=timeout, capture=capture)
+        return 1, b"", TIMED_OUT
+
+    hub._run_ffmpeg = _run
+    events = _events(hass)
+    await panel.ring()
+    await until(lambda: any(event.get("stage") == "picture" for event in events))
+    await asyncio.sleep(0.3)
+
+    assert not any(event.get("stage") == "clip" for event in events)
 
 
 async def test_camera_still_is_the_visitor(hass, entry, panel):
