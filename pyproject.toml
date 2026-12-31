@@ -27,6 +27,10 @@ dev = [
     "pyspeex-noise==1.0.2",
 ]
 
+[tool.uv]
+# The version of the Home Assistant release the test package is built for; newer ones lost a function it patches.
+constraint-dependencies = ["habluetooth==6.26.7"]
+
 [tool.ruff]
 line-length = 127
 target-version = "py314"
