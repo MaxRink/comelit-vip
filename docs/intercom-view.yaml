@@ -40,7 +40,8 @@ views:
           # Shown only while somebody rings, a call is up or the live view runs. At rest the still below is shown.
           # 640x240 is one field of an interlaced picture: shown at 4:3, or everything looks squashed.
           - type: custom:webrtc-camera
-            url: rtsp://127.0.0.1:8554/comelit
+            # The entity, not the RTSP URL: WebRTC Camera 3.7 refuses URLs to users who are not administrators.
+            entity: camera.wohnzimmer_comelit_intercom_entrance
             mode: webrtc
             media: video,audio,microphone
             muted: false

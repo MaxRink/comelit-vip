@@ -151,6 +151,9 @@ _SATELLITE, _SPEAKER = debug.logger("satellite"), debug.logger("speaker_id")
 
 # The first key frame arrives two to three seconds after the stream opens.
 SNAPSHOT_TIMEOUT = 45.0
+TIMED_OUT = b"timed out"  # what _run_ffmpeg returns for an ffmpeg it had to stop
+# One still, the most typical of the first five frames: the panel's very first one can be blank.
+FIRST_PICTURE = ("-vf", "thumbnail=5", "-frames:v", "1")
 RECORD_GRACE = 30.0
 TERMINATE_GRACE = 5.0
 # After a door release inside a ring we answered for it: how long the call is
@@ -931,10 +934,11 @@ class ComelitVipHub:
                 elapsed = asyncio.get_running_loop().time() - self._last_try
                 delay = max(0.0, min(delay, self.probe_interval - elapsed))
             _LINK.debug("reconnecting to %s in %.1fs (attempt %d)", self.host, delay, self._attempt)
-        # The session does not own the video call; the relay does.
+        # The session does not own the video call; the relay does. Its viewers go too: ffmpeg would
+        # wait for a stream that is over, and be killed before it can finish the clip of the ring.
         if self.relay is not None:
             with contextlib.suppress(Exception):
-                await self.relay.abandon_call()
+                await self.relay.end_session()
         if urgent:
             await asyncio.sleep(delay)
         elif delay:
@@ -1242,6 +1246,9 @@ class ComelitVipHub:
             # So that whoever announced the ring can find its notification again.
             base["ring_id"] = call["ring_id"]
             base["seconds_since_last_ring"] = call["seconds_since_last_ring"]
+            if self.ring_files.get("ring_id") == call["ring_id"] and self.ring_files.get("snapshot_url"):
+                # An update replaces the whole notification: without this the picture goes when the ring ends.
+                base["snapshot_url"] = self.ring_files["snapshot_url"]
         base["call_type"] = call.get("type")
         if not answered:
             # Cause 10: the wall monitor or a phone took the call (seen on a wired
@@ -1351,8 +1358,9 @@ class ComelitVipHub:
         # The steps of a ring, in ms from the ring, for the diagnostics.
         self.ring_timing["ring_at"] = event.received_at.isoformat()
         self.ring_timing["preview_call_ms"] = self._since_ring()
-        args = ["-rtsp_transport", "tcp", "-i", url, "-an"]
-        args += ["-map", "0:v", "-frames:v", "1", "-q:v", "3", "-update", "1", "-y", str(picture)]
+        # Half a second is enough to know one H.264 track; ffmpeg's own five cost the picture up to two.
+        args = ["-analyzeduration", "500000", "-rtsp_transport", "tcp", "-i", url, "-an"]
+        args += ["-map", "0:v", *FIRST_PICTURE, "-q:v", "3", "-update", "1", "-y", str(picture)]
         if clip is not None:
             # Re-encoded to what every phone plays, with the index in front so
             # that a notification can start it at once.
@@ -1379,6 +1387,7 @@ class ComelitVipHub:
                 if not still:
                     await asyncio.sleep(0.1)
             if still:
+                self.ring_files["snapshot_url"] = self.media_url(picture)
                 self.snapshots[target] = still
                 self.snapshots_at[target] = datetime.now(UTC)
                 self.ring_timing["snapshot_ms"] = self._since_ring()
@@ -1408,7 +1417,9 @@ class ComelitVipHub:
                 if not self.record_on_ring:
                     self._captures_owed.pop(event.connection, None)  # the picture owed after the ring is not needed
             _code, _out, stderr = await ffmpeg
-            size = await self.hass.async_add_executor_job(_size, clip) if clip is not None else 0
+            # A clip whose ffmpeg had to be stopped has no index: no phone plays it.
+            whole = clip is not None and stderr != TIMED_OUT
+            size = await self.hass.async_add_executor_job(_size, clip) if whole else 0
             if size:
                 self.ring_timing["clip_ms"] = self._since_ring()
                 if target in self.last_pictures:
@@ -3343,7 +3354,7 @@ class ComelitVipHub:
         """Take a still from an entrance camera and keep it. This places a call."""
         target, url = await self._dial(target, by)
         code, stdout, stderr = await self._run_ffmpeg(
-            ("-rtsp_transport", "tcp", "-i", url, "-an", "-frames:v", "1", "-q:v", "3", "-f", "image2", "-"),
+            ("-rtsp_transport", "tcp", "-i", url, "-an", *FIRST_PICTURE, "-q:v", "3", "-f", "image2", "-"),
             timeout=SNAPSHOT_TIMEOUT,
             capture=True,
         )
@@ -3429,7 +3440,7 @@ class ComelitVipHub:
         # Fragmented, so a clip cut short still plays.
         args += ["-movflags", "+frag_keyframe+empty_moov+default_base_moof", "-y", str(video)]
         if picture is not None:
-            args += ["-map", "0:v", "-frames:v", "1", "-q:v", "3", "-update", "1", "-y", str(picture)]
+            args += ["-map", "0:v", *FIRST_PICTURE, "-q:v", "3", "-update", "1", "-y", str(picture)]
         started = loop.time()
         try:
             code, _stdout, stderr = await self._run_ffmpeg(args, timeout=duration + RECORD_GRACE, capture=False)
@@ -3497,7 +3508,7 @@ class ComelitVipHub:
         except TimeoutError:
             _MEDIA.error("%s took longer than %.0fs; stopping it", binary, timeout)
             await _end(process)
-            return 1, b"", b"timed out"
+            return 1, b"", TIMED_OUT
         except asyncio.CancelledError:
             await _end(process)
             raise

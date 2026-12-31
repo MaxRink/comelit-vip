@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -178,9 +179,10 @@ def test_old_transcripts_are_deleted(tmp_path):
     (tmp_path / "2020-01-01").mkdir()
     (tmp_path / "2020-01-01" / "120000.txt").write_text("old")
 
-    _write_transcript(tmp_path, {"at": "2026-11-29T10:00:00+00:00"}, "text", 30)
+    today = f"{datetime.now(UTC):%Y-%m-%d}"
+    _write_transcript(tmp_path, {"at": f"{today}T10:00:00+00:00"}, "text", 30)
 
-    assert [path.name for path in tmp_path.iterdir()] == ["2026-11-29"]
+    assert [path.name for path in tmp_path.iterdir()] == [today]
 
 
 # ------------------------------------------------------- speaker identification
