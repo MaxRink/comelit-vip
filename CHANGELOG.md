@@ -2,6 +2,14 @@
 
 This fork starts from `jfmlima/comelit-vip` at commit `787d1af` (version 0.1.0).
 
+## Unreleased
+
+### Fixed
+
+- Stills and the ring clip drop the panel's first three frames, which can
+  still be the last picture of its previous session, before choosing the
+  still or encoding the clip (#68).
+
 ## 0.3.14 - 2026-12-31
 
 Pictures and clips of a ring arrive again when the panel closes the

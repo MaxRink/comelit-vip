@@ -8,7 +8,7 @@ import pytest
 from fake_panel import ENTRANCE, FakePanel, until
 
 from custom_components.comelit_vip.const import CONNECTION_MAX_AGE, DEFAULT_RTSP_PORT
-from custom_components.comelit_vip.hub import ComelitVipHub
+from custom_components.comelit_vip.hub import FIRST_PICTURE, ComelitVipHub
 from custom_components.comelit_vip.viper.models import Actuator, Door
 from custom_components.comelit_vip.viper.rtsp import DEFAULT_HOST, EXPOSED_HOST, BusGuard
 from custom_components.comelit_vip.viper.session import ViperAuthError, ViperError, ViperRefusedError
@@ -316,6 +316,9 @@ async def test_capture_skipped_when_busy(hub, monkeypatch):
 
     await hub.async_capture_snapshot(ENTRANCE)
     assert hub.snapshots[ENTRANCE] == b"jpeg"
+    args = ran[0]
+    assert args[args.index("-vf") + 1] == FIRST_PICTURE[1]
+    assert args[args.index("-frames:v") + 1] == "1"
 
 
 async def test_capture_refused_in_words(hub, monkeypatch):

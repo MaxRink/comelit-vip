@@ -152,8 +152,12 @@ _SATELLITE, _SPEAKER = debug.logger("satellite"), debug.logger("speaker_id")
 # The first key frame arrives two to three seconds after the stream opens.
 SNAPSHOT_TIMEOUT = 45.0
 TIMED_OUT = b"timed out"  # what _run_ffmpeg returns for an ffmpeg it had to stop
-# One still, the most typical of the first five frames: the panel's very first one can be blank.
-FIRST_PICTURE = ("-vf", "thumbnail=5", "-frames:v", "1")
+# The panel's first frames of a call can be the last picture of its previous session; the first current one
+# can be blank. Skip the stale start, then keep the most typical of the next five frames.
+FIRST_PICTURE_SKIP = 3
+FIRST_PICTURE = ("-vf", f"select=gte(n\\,{FIRST_PICTURE_SKIP}),thumbnail=5", "-frames:v", "1")
+# A clip made while the preview runs re-encodes the stream: drop the stale start there too.
+CLIP_FILTER = ("-vf", f"select=gte(n\\,{FIRST_PICTURE_SKIP}),setpts=PTS-STARTPTS")
 RECORD_GRACE = 30.0
 TERMINATE_GRACE = 5.0
 # After a door release inside a ring we answered for it: how long the call is
@@ -1364,7 +1368,7 @@ class ComelitVipHub:
         if clip is not None:
             # Re-encoded to what every phone plays, with the index in front so
             # that a notification can start it at once.
-            args += ["-map", "0:v", "-t", str(self.preview_clip_seconds), "-an"]
+            args += ["-map", "0:v", *CLIP_FILTER, "-t", str(self.preview_clip_seconds), "-an"]
             args += ["-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-preset", "veryfast"]
             args += ["-movflags", "+faststart", "-y", str(clip)]
         timeout = (self.preview_clip_seconds if clip is not None else 0) + SNAPSHOT_TIMEOUT

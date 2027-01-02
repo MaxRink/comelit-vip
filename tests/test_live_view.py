@@ -23,6 +23,7 @@ from custom_components.comelit_vip.const import (
     SERVICE_GRAB_VIDEO,
 )
 from custom_components.comelit_vip.diagnostics import async_get_config_entry_diagnostics
+from custom_components.comelit_vip.hub import FIRST_PICTURE
 from custom_components.comelit_vip.placeholder import PLACEHOLDER_JPEG
 from custom_components.comelit_vip.viper.rtsp import RelayClosedError
 from custom_components.comelit_vip.viper.session import ViperError
@@ -274,6 +275,8 @@ async def test_grab_records_hangs_up_and_returns_the_paths(hass, on, panel, tmp_
     assert result["entrance"] == ENTRANCE
     assert "cut_short_by" not in result
     assert ffmpeg[0][ffmpeg[0].index("-t") + 1] == "5.0"
+    # The grab's still takes the same filter as every other snapshot: skip the panel's stale first frames.
+    assert ffmpeg[0][ffmpeg[0].index("-vf") + 1] == FIRST_PICTURE[1]
     # Hung up as soon as the clip was done, not after an idle time.
     await until(lambda: panel.call_releases == [0])
     assert hub.relay._episode is None
