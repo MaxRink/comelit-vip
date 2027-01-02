@@ -22,7 +22,7 @@ from custom_components.comelit_vip.const import (
     RING_FILES_KEPT,
 )
 from custom_components.comelit_vip.diagnostics import async_get_config_entry_diagnostics
-from custom_components.comelit_vip.hub import TIMED_OUT, _prepare_folder, _read_jpeg
+from custom_components.comelit_vip.hub import CLIP_FILTER, FIRST_PICTURE, TIMED_OUT, _prepare_folder, _read_jpeg
 
 UNIQUE_ID = "aa:bb:cc:dd:ee:ff"
 JPEG = b"\xff\xd8 the visitor \xff\xd9"
@@ -137,6 +137,10 @@ async def test_ring_gives_a_picture_then_a_clip_without_answering(hass, entry, p
     assert hub.snapshots[ENTRANCE] == JPEG
     # What phones play: H.264 baseline with the index in front, five seconds, no sound.
     args = ffmpeg[0]
+    # Both outputs skip the stale first frames; the still averages the next five, the clip starts at zero again.
+    assert [args[at + 1] for at, arg in enumerate(args) if arg == "-vf"] == [FIRST_PICTURE[1], CLIP_FILTER[1]]
+    assert "select=gte(n\\,3)" in FIRST_PICTURE[1] and "thumbnail=5" in FIRST_PICTURE[1]
+    assert "select=gte(n\\,3)" in CLIP_FILTER[1] and "setpts=PTS-STARTPTS" in CLIP_FILTER[1]
     assert args[args.index("-profile:v") + 1] == "baseline"
     assert args[args.index("-movflags") + 1] == "+faststart"
     assert args[args.index("-t") + 1] == "5.0"
